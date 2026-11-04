@@ -20,8 +20,8 @@ rbi-india-explained/
 │   │       ├── ingestion.py      # Ingestion Jobs & Raw Files (FR-5, FR-7)
 │   │       └── router.py         # Consolidated API router
 │   ├── config/
-│   │   ├── config.py             # Dual-engine settings (SQLite & PostgreSQL)
-│   │   ├── database.py           # Engine & SessionLocal setup
+│   │   ├── config.py             # Supabase PostgreSQL & Storage configuration
+│   │   ├── database.py           # Supavisor pooler engine & SessionLocal setup
 │   │   └── logging.py            # Structured console logging
 │   ├── ingestion/
 │   │   ├── base.py               # Downloader & Parser abstract interfaces
@@ -31,7 +31,7 @@ rbi-india-explained/
 │   ├── services.py               # CatalogService, ObservationService, IngestionService
 │   ├── utils.py                  # SHA-256 hashing & date normalization
 │   └── main.py                   # FastAPI app entrypoint with CORS & lifespan hooks
-├── alembic/                      # Dual-engine migrations (SQLite & PostgreSQL)
+├── alembic/                      # Database migrations (Supabase PostgreSQL)
 │   └── versions/
 ├── scripts/
 │   └── seed_initial_data.py      # Idempotent seeder for categories, sources & MVP metrics
@@ -66,14 +66,15 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-### 2. Configure Database
-By default, `.env` is configured for **SQLite** for zero-dependency local development:
+### 2. Configure Supabase PostgreSQL
+Set your Supabase database and storage credentials in `.env`:
 ```env
-DATABASE_URL="sqlite:///./rbi_data.db"
-```
-To switch to **PostgreSQL**, update `.env`:
-```env
-DATABASE_URL="postgresql+psycopg://postgres:password@localhost:5432/rbi_explained"
+DATABASE_URL="postgresql+psycopg://postgres.[project-ref]:[password]@aws-0-[region].pooler.supabase.com:6543/postgres"
+DATABASE_DIRECT_URL="postgresql+psycopg://postgres.[project-ref]:[password]@aws-0-[region].pooler.supabase.com:5432/postgres"
+
+SUPABASE_URL="https://[project-ref].supabase.co"
+SUPABASE_KEY="your-anon-or-service-role-key"
+SUPABASE_SERVICE_ROLE_KEY="your-service-role-key"
 ```
 
 ### 3. Run Alembic Migrations

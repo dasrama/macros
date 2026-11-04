@@ -32,7 +32,6 @@ venv.bak/
 # Environment variables & local db
 .env
 *.db
-*.sqlite3
 
 # Data store
 data/raw/

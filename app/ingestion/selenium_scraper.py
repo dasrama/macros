@@ -16,7 +16,7 @@ from app.config.logging import logger
 from app.ingestion.selenium_driver import create_chrome_driver
 from app.models import Indicator
 from app.schemas import IngestionJobCreate, ObservationCreate, RawFileCreate
-from app.services import CatalogService, IngestionService, ObservationService
+from app.services import CatalogService, IngestionService, ObservationService, storage_service
 from app.utils import calculate_file_hash, parse_flexible_date
 
 
@@ -251,6 +251,19 @@ class RbiStatisticsScraper:
                     rows=cpi_data["summary"],
                 )
 
+            # Upload raw file and processed series to storage service
+            storage_res = storage_service.upload_file(
+                raw_file_path,
+                destination_rel_path=f"{indicator_slug}/{today}/{raw_file_path.name}",
+                bucket_type="raw",
+            )
+            if processed_csv_path.exists():
+                storage_service.upload_file(
+                    processed_csv_path,
+                    destination_rel_path=f"{indicator_slug}/cpi_series.csv",
+                    bucket_type="processed",
+                )
+
             # Ingest into Database if session provided
             db_stats = {"inserted": 0, "revised": 0, "skipped": 0}
             if db:
@@ -268,10 +281,14 @@ class RbiStatisticsScraper:
                             file_size_bytes=file_size,
                             file_hash=file_hash,
                             status="PROCESSED",
+                            metadata_json={
+                                "storage_type": storage_res["storage_type"],
+                                "storage_url": storage_res.get("url"),
+                            },
                         ),
                     )
-                    for rec in parsed_records:
-                        obs_in = ObservationCreate(
+                    obs_batch = [
+                        ObservationCreate(
                             indicator_id=indicator.id,
                             raw_file_id=raw_file.id,
                             observation_date=rec["date"],
@@ -280,15 +297,14 @@ class RbiStatisticsScraper:
                             yoy_change=rec.get("yoy_change"),
                             is_provisional=rec.get("is_provisional", False),
                         )
-                        _, created, revision = ObservationService.upsert_observation(
-                            db, obs_in, revision_reason="RBI Bulletin CPI ingestion"
-                        )
-                        if created:
-                            db_stats["inserted"] += 1
-                        elif revision:
-                            db_stats["revised"] += 1
-                        else:
-                            db_stats["skipped"] += 1
+                        for rec in parsed_records
+                    ]
+                    stats = ObservationService.bulk_upsert_observations(
+                        db, obs_batch, revision_reason="RBI Bulletin CPI ingestion"
+                    )
+                    db_stats["inserted"] = stats["inserted"]
+                    db_stats["revised"] = stats["revised"]
+                    db_stats["skipped"] = stats["skipped"]
 
             return {
                 "status": "SUCCESS",
@@ -523,6 +539,19 @@ class RbiStatisticsScraper:
                 ]
             )
 
+            # Upload to storage service
+            storage_res = storage_service.upload_file(
+                raw_csv_path,
+                destination_rel_path=f"{indicator_slug}/{today}/{raw_csv_path.name}",
+                bucket_type="raw",
+            )
+            if processed_csv_path.exists():
+                storage_service.upload_file(
+                    processed_csv_path,
+                    destination_rel_path=f"{indicator_slug}/usd_inr_series.csv",
+                    bucket_type="processed",
+                )
+
             db_stats = {"inserted": 0, "revised": 0, "skipped": 0}
             if db and usd_rates:
                 indicator = CatalogService.get_indicator_by_code(db, "USD_INR_REF_RATE")
@@ -539,25 +568,28 @@ class RbiStatisticsScraper:
                             file_size_bytes=raw_csv_path.stat().st_size,
                             file_hash=file_hash,
                             status="PROCESSED",
+                            metadata_json={
+                                "storage_type": storage_res["storage_type"],
+                                "storage_url": storage_res.get("url"),
+                            },
                         ),
                     )
-                    for r in usd_rates:
-                        obs_in = ObservationCreate(
+                    obs_batch = [
+                        ObservationCreate(
                             indicator_id=indicator.id,
                             raw_file_id=raw_file.id,
                             observation_date=r["date"],
                             value=r["rate"],
                             units="INR per USD",
                         )
-                        _, created, revision = ObservationService.upsert_observation(
-                            db, obs_in, revision_reason="RBI Reference Rate scraping"
-                        )
-                        if created:
-                            db_stats["inserted"] += 1
-                        elif revision:
-                            db_stats["revised"] += 1
-                        else:
-                            db_stats["skipped"] += 1
+                        for r in usd_rates
+                    ]
+                    stats = ObservationService.bulk_upsert_observations(
+                        db, obs_batch, revision_reason="RBI Reference Rate scraping"
+                    )
+                    db_stats["inserted"] = stats["inserted"]
+                    db_stats["revised"] = stats["revised"]
+                    db_stats["skipped"] = stats["skipped"]
 
             return {
                 "status": "SUCCESS",
@@ -631,6 +663,19 @@ class RbiStatisticsScraper:
                 rows=records,
             )
 
+            # Upload to storage service
+            storage_res = storage_service.upload_file(
+                raw_file_path,
+                destination_rel_path=f"{indicator_slug}/{today}/{raw_file_path.name}",
+                bucket_type="raw",
+            )
+            if processed_csv_path.exists():
+                storage_service.upload_file(
+                    processed_csv_path,
+                    destination_rel_path=f"{indicator_slug}/payments_settlement_monthly.csv",
+                    bucket_type="processed",
+                )
+
             db_stats = {"inserted": 0, "revised": 0, "skipped": 0}
             if db and records:
                 indicator = CatalogService.get_indicator_by_code(db, "UPI_MONTHLY_VOLUME")
@@ -647,26 +692,28 @@ class RbiStatisticsScraper:
                             file_size_bytes=file_size,
                             file_hash=file_hash,
                             status="PROCESSED",
+                            metadata_json={
+                                "storage_type": storage_res["storage_type"],
+                                "storage_url": storage_res.get("url"),
+                            },
                         ),
                     )
-                    # Aggregate sample monthly record
-                    latest_rec = records[-1]
-                    obs_in = ObservationCreate(
-                        indicator_id=indicator.id,
-                        raw_file_id=raw_file.id,
-                        observation_date=latest_rec["date"],
-                        value=latest_rec["total_volume_lakhs"],
-                        units="Lakh Transactions",
+                    obs_batch = [
+                        ObservationCreate(
+                            indicator_id=indicator.id,
+                            raw_file_id=raw_file.id,
+                            observation_date=rec["date"],
+                            value=rec["total_volume_lakhs"],
+                            units="Lakh Transactions",
+                        )
+                        for rec in records
+                    ]
+                    stats = ObservationService.bulk_upsert_observations(
+                        db, obs_batch, revision_reason="RBI Payment settlement ingestion"
                     )
-                    _, created, revision = ObservationService.upsert_observation(
-                        db, obs_in, revision_reason="RBI Payment settlement ingestion"
-                    )
-                    if created:
-                        db_stats["inserted"] += 1
-                    elif revision:
-                        db_stats["revised"] += 1
-                    else:
-                        db_stats["skipped"] += 1
+                    db_stats["inserted"] = stats["inserted"]
+                    db_stats["revised"] = stats["revised"]
+                    db_stats["skipped"] = stats["skipped"]
 
             return {
                 "status": "SUCCESS",

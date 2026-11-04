@@ -4,20 +4,21 @@ from sqlalchemy.orm import declarative_base, sessionmaker, Session
 from app.config.config import settings
 from app.config.logging import logger
 
-connect_args = {}
 engine_kwargs = {"echo": False}
+connect_args = {}
 
-if settings.is_sqlite:
-    # SQLite requires check_same_thread=False for FastAPI concurrency
-    connect_args["check_same_thread"] = False
-else:
-    # Production PostgreSQL connection pool settings
+if settings.sync_database_url.startswith("postgres"):
+    # Production Supabase PostgreSQL connection pool settings (QueuePool)
     engine_kwargs.update({
         "pool_size": 10,
         "max_overflow": 20,
         "pool_pre_ping": True,
-        "pool_recycle": 3600,
+        "pool_recycle": 300,  # Supavisor transaction pooler idle timeout is ~10 min
     })
+    # Supavisor transaction pooler (port 6543) requires disabling prepared statements in psycopg3
+    connect_args["prepare_threshold"] = None
+    if "supabase" in settings.sync_database_url and "sslmode" not in settings.sync_database_url:
+        connect_args["sslmode"] = "require"
 
 engine = create_engine(
     settings.sync_database_url,

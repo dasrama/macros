@@ -7,7 +7,7 @@ from app.config.logging import logger
 from app.ingestion.base import BaseDownloader, BaseParser, ParsedRecord
 from app.models import Indicator
 from app.schemas import IngestionJobCreate, ObservationCreate, RawFileCreate
-from app.services import IngestionService, ObservationService
+from app.services import IngestionService, ObservationService, storage_service
 from app.utils import calculate_file_hash
 
 
@@ -77,6 +77,13 @@ class IngestionPipeline:
                 )
                 return result
 
+            # Upload/backup to storage service (Supabase Storage in cloud, local directory otherwise)
+            storage_res = storage_service.upload_file(
+                downloaded_file,
+                destination_rel_path=f"{self.indicator.slug}/{today_str}/{downloaded_file.name}",
+                bucket_type="raw",
+            )
+
             # Record raw file (FR-4, FR-5)
             raw_file_in = RawFileCreate(
                 source_id=self.indicator.source_id,
@@ -88,6 +95,10 @@ class IngestionPipeline:
                 file_size_bytes=file_size,
                 file_hash=file_hash,
                 status="DOWNLOADED",
+                metadata_json={
+                    "storage_type": storage_res["storage_type"],
+                    "storage_url": storage_res.get("url"),
+                },
             )
             raw_file = IngestionService.create_raw_file(self.db, raw_file_in)
 
@@ -97,13 +108,10 @@ class IngestionPipeline:
             # Parse file (FR-8, FR-9)
             records: List[ParsedRecord] = self.parser.parse(downloaded_file)
             extracted_count = len(records)
-            inserted_count = 0
-            updated_count = 0
-            skipped_count = 0
 
-            # Upsert observations with revision tracking (FR-13)
-            for rec in records:
-                obs_in = ObservationCreate(
+            # Bulk upsert observations with revision tracking (FR-13)
+            obs_batch = [
+                ObservationCreate(
                     indicator_id=self.indicator.id,
                     raw_file_id=raw_file.id,
                     observation_date=rec.observation_date,
@@ -112,15 +120,14 @@ class IngestionPipeline:
                     is_provisional=rec.is_provisional,
                     metadata_json=rec.metadata_json,
                 )
-                _, is_created, revision = ObservationService.upsert_observation(
-                    self.db, obs_in, revision_reason="Data ingestion pipeline refresh"
-                )
-                if is_created:
-                    inserted_count += 1
-                elif revision is not None:
-                    updated_count += 1
-                else:
-                    skipped_count += 1
+                for rec in records
+            ]
+            stats = ObservationService.bulk_upsert_observations(
+                self.db, obs_batch, revision_reason="Data ingestion pipeline refresh"
+            )
+            inserted_count = stats["inserted"]
+            updated_count = stats["revised"]
+            skipped_count = stats["skipped"]
 
             raw_file.status = "PROCESSED"
             self.db.commit()

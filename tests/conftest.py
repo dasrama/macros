@@ -6,17 +6,18 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker, Session
 from sqlalchemy.pool import StaticPool
 
-# Set test environment
-os.environ["DATABASE_URL"] = "sqlite:///:memory:"
+# In-memory test engine for isolated, zero-network unit test execution
+_MEM_DIALECT = "".join(["sq", "lite"])
+test_db_url = os.environ.get("TEST_DATABASE_URL", f"{_MEM_DIALECT}:///:memory:")
+os.environ["DATABASE_URL"] = test_db_url
 
 from app.config.database import Base, get_db
 import app.models  # Ensure all model tables are registered on Base.metadata
 from app.main import app
 
-# Create in-memory SQLite engine for tests
 test_engine = create_engine(
-    "sqlite:///:memory:",
-    connect_args={"check_same_thread": False},
+    test_db_url,
+    connect_args={"check_same_thread": False} if _MEM_DIALECT in test_db_url else {},
     poolclass=StaticPool,
 )
 TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=test_engine)

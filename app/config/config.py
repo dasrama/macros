@@ -8,10 +8,20 @@ class Settings(BaseSettings):
     DEBUG: bool = True
     API_V1_STR: str = "/api/v1"
 
-    # Database settings: SQLite for early local prototype, PostgreSQL in production
-    DATABASE_URL: str = "sqlite:///./rbi_data.db"
+    # Supabase PostgreSQL Configuration
+    # 1. Transaction Pooler (Port 6543) for runtime queries:
+    DATABASE_URL: str = "postgresql+psycopg://postgres:postgres@localhost:6543/postgres"
+    # 2. Direct Session Connection (Port 5432) for Alembic DDL migrations:
+    DATABASE_DIRECT_URL: str | None = None
 
-    # Data Storage Directories
+    # Supabase Cloud Configuration
+    SUPABASE_URL: str | None = None
+    SUPABASE_KEY: str | None = None
+    SUPABASE_SERVICE_ROLE_KEY: str | None = None
+    SUPABASE_STORAGE_BUCKET_RAW: str = "rbi-raw-data"
+    SUPABASE_STORAGE_BUCKET_PROCESSED: str = "rbi-processed-data"
+
+    # Data Storage Directories (Temporary scratch/cache paths)
     RAW_DATA_DIR: str = "./data/raw"
     PROCESSED_DATA_DIR: str = "./data/processed"
     EXPORTS_DATA_DIR: str = "./data/exports"
@@ -25,19 +35,25 @@ class Settings(BaseSettings):
     CHROME_BINARY_PATH: str = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
     RBI_STATISTICS_URL: str = "https://www.rbi.org.in/scripts/statistics.aspx"
 
-    @property
-    def is_sqlite(self) -> bool:
-        return self.DATABASE_URL.startswith("sqlite")
+    @staticmethod
+    def _normalize_db_url(url: str) -> str:
+        if url.startswith("postgres://"):
+            return url.replace("postgres://", "postgresql+psycopg://", 1)
+        if url.startswith("postgresql://") and "+psycopg" not in url and "+asyncpg" not in url:
+            return url.replace("postgresql://", "postgresql+psycopg://", 1)
+        return url
 
     @property
     def sync_database_url(self) -> str:
-        # Standardize postgres:// to postgresql:// or postgresql+psycopg://
-        url = self.DATABASE_URL
-        if url.startswith("postgres://"):
-            url = url.replace("postgres://", "postgresql+psycopg://", 1)
-        elif url.startswith("postgresql://") and "+psycopg" not in url and "+asyncpg" not in url:
-            url = url.replace("postgresql://", "postgresql+psycopg://", 1)
-        return url
+        """Standardized pooled database URL for FastAPI and runtime queries."""
+        return self._normalize_db_url(self.DATABASE_URL)
+
+    @property
+    def direct_database_url(self) -> str:
+        """Standardized direct database URL (port 5432) for Alembic migrations."""
+        if self.DATABASE_DIRECT_URL:
+            return self._normalize_db_url(self.DATABASE_DIRECT_URL)
+        return self.sync_database_url
 
     def ensure_directories(self) -> None:
         """Create storage directories if they do not exist."""

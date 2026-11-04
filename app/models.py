@@ -12,6 +12,7 @@ from sqlalchemy import (
     JSON,
     String,
     Text,
+    UniqueConstraint,
     func,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -189,9 +190,7 @@ class IngestionJob(Base, TimestampMixin):
 class Observation(Base, TimestampMixin):
     __tablename__ = "observations"
 
-    id: Mapped[int] = mapped_column(
-        BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True
-    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     indicator_id: Mapped[int] = mapped_column(
         Integer, ForeignKey("indicators.id", ondelete="CASCADE"), nullable=False, index=True
     )
@@ -221,6 +220,7 @@ class Observation(Base, TimestampMixin):
     )
 
     __table_args__ = (
+        UniqueConstraint("indicator_id", "observation_date", "status", name="uq_obs_indicator_date_status"),
         Index("ix_obs_indicator_date", "indicator_id", "observation_date"),
         Index("ix_obs_indicator_status_date", "indicator_id", "status", "observation_date"),
     )
@@ -232,14 +232,12 @@ class Observation(Base, TimestampMixin):
 class DataRevision(Base, TimestampMixin):
     __tablename__ = "data_revisions"
 
-    id: Mapped[int] = mapped_column(
-        BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True
-    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     indicator_id: Mapped[int] = mapped_column(
         Integer, ForeignKey("indicators.id", ondelete="CASCADE"), nullable=False, index=True
     )
     observation_id: Mapped[Optional[int]] = mapped_column(
-        BigInteger, ForeignKey("observations.id", ondelete="SET NULL"), nullable=True, index=True
+        Integer, ForeignKey("observations.id", ondelete="SET NULL"), nullable=True, index=True
     )
     raw_file_id: Mapped[Optional[int]] = mapped_column(
         Integer, ForeignKey("raw_files.id", ondelete="SET NULL"), nullable=True

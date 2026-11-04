@@ -1,3 +1,4 @@
+from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 
@@ -166,3 +167,21 @@ def test_ingestion_api(client: TestClient):
     files_res = client.get("/api/v1/ingestion/raw-files")
     assert files_res.status_code == 200
     assert "items" in files_res.json()
+
+    # Test asynchronous background trigger with mocked background task
+    with patch("app.api.ingestion._run_scraper_task") as mock_run:
+        trigger_res = client.post("/api/v1/ingestion/trigger-selenium?indicator=cpi&background=true")
+        assert trigger_res.status_code == 202
+        data = trigger_res.json()
+        assert data["status"] == "ACCEPTED"
+        assert data["indicator"] == "cpi"
+        assert "job_id" in data
+        assert data["job_id"] > 0
+        mock_run.assert_called_once_with("cpi", data["job_id"])
+
+    # Verify job appears in jobs list
+    jobs_list_res = client.get("/api/v1/ingestion/jobs")
+    assert jobs_list_res.status_code == 200
+    job_ids = [j["id"] for j in jobs_list_res.json()["items"]]
+    assert data["job_id"] in job_ids
+

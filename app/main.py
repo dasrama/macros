@@ -20,11 +20,10 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title=settings.APP_NAME,
     description=(
-        "Backend API for RBI India Economic Indicators Dashboard. "
+        "Backend API for India Economic Indicators Dashboard. "
         "Provides automated ingestion, storage, time series retrieval, "
         "revision preservation, and chart-ready metrics."
     ),
-    version="1.0.0",
     lifespan=lifespan,
     docs_url="/docs",
     redoc_url="/redoc",

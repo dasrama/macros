@@ -1,7 +1,9 @@
 from datetime import date, datetime, timezone
-from typing import List, Optional, Tuple
-from sqlalchemy import func, select
+from typing import Dict, List, Optional, Tuple
+from sqlalchemy import case, func, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session, joinedload
+from app.storage import StorageService, storage_service
 
 from app.models import (
     DataSource,
@@ -427,6 +429,141 @@ class ObservationService:
                 indicator.latest_observation_date = obs.observation_date
                 indicator.latest_value = obs.value
 
+    @staticmethod
+    def bulk_upsert_observations(
+        db: Session,
+        records: List[ObservationCreate],
+        revision_reason: Optional[str] = None,
+    ) -> Dict[str, int]:
+        """
+        High-performance Supabase PostgreSQL bulk upsert for time-series observations.
+        
+        Uses PostgreSQL ON CONFLICT (indicator_id, observation_date, status) DO UPDATE
+        with automatic DataRevision tracking.
+            
+        Returns:
+            Dict[str, int] with counts: {'extracted': N, 'inserted': X, 'revised': Y, 'skipped': Z}
+        """
+        if not records:
+            return {"extracted": 0, "inserted": 0, "revised": 0, "skipped": 0}
+
+        extracted_count = len(records)
+        inserted_count = 0
+        revised_count = 0
+        skipped_count = 0
+
+        # Deduplicate records by (indicator_id, observation_date, status) within the batch
+        records_by_key = {}
+        for r in records:
+            status = getattr(r, "status", "ACTIVE")
+            records_by_key[(r.indicator_id, r.observation_date, status)] = r
+        deduped_records = list(records_by_key.values())
+
+        indicator_ids = {r.indicator_id for r in deduped_records}
+
+        dates = [r.observation_date for r in deduped_records]
+        existing_obs = db.execute(
+            select(Observation.indicator_id, Observation.observation_date, Observation.value, Observation.id)
+            .where(
+                Observation.indicator_id.in_(indicator_ids),
+                Observation.observation_date.in_(dates),
+                Observation.status == "ACTIVE",
+            )
+        ).all()
+        existing_lookup = {(r[0], r[1]): (r[2], r[3]) for r in existing_obs}
+
+        revisions_to_create = []
+        values_to_upsert = []
+
+        for r in deduped_records:
+            key = (r.indicator_id, r.observation_date)
+            if key in existing_lookup:
+                prev_val, obs_id = existing_lookup[key]
+                if abs(prev_val - r.value) > 1e-6:
+                    diff = r.value - prev_val
+                    pct_change = (diff / prev_val * 100.0) if prev_val != 0 else None
+                    revisions_to_create.append(
+                        DataRevision(
+                            indicator_id=r.indicator_id,
+                            observation_id=obs_id,
+                            raw_file_id=r.raw_file_id,
+                            observation_date=r.observation_date,
+                            previous_value=prev_val,
+                            new_value=r.value,
+                            difference=diff,
+                            percentage_change=pct_change,
+                            revision_reason=revision_reason or "Supabase bulk pipeline upsert",
+                        )
+                    )
+                    revised_count += 1
+                else:
+                    skipped_count += 1
+            else:
+                inserted_count += 1
+
+            values_to_upsert.append({
+                "indicator_id": r.indicator_id,
+                "raw_file_id": r.raw_file_id,
+                "observation_date": r.observation_date,
+                "value": r.value,
+                "units": r.units,
+                "is_provisional": r.is_provisional,
+                "is_revised": False if key not in existing_lookup else (abs(existing_lookup[key][0] - r.value) > 1e-6),
+                "revision_number": 0 if key not in existing_lookup else (1 if abs(existing_lookup[key][0] - r.value) > 1e-6 else 0),
+                "status": "ACTIVE",
+                "yoy_change": r.yoy_change,
+                "metadata_json": r.metadata_json,
+            })
+
+        if values_to_upsert:
+            stmt = pg_insert(Observation).values(values_to_upsert)
+            stmt = stmt.on_conflict_do_update(
+                constraint="uq_obs_indicator_date_status",
+                set_={
+                    "value": stmt.excluded.value,
+                    "raw_file_id": stmt.excluded.raw_file_id,
+                    "units": stmt.excluded.units,
+                    "is_provisional": stmt.excluded.is_provisional,
+                    "is_revised": (Observation.value != stmt.excluded.value) | Observation.is_revised,
+                    "revision_number": case(
+                        (Observation.value != stmt.excluded.value, Observation.revision_number + 1),
+                        else_=Observation.revision_number,
+                    ),
+                    "yoy_change": stmt.excluded.yoy_change,
+                    "metadata_json": stmt.excluded.metadata_json,
+                    "updated_at": func.now(),
+                },
+            )
+            db.execute(stmt)
+
+        if revisions_to_create:
+            db.add_all(revisions_to_create)
+
+        db.flush()
+
+        # Update latest values for affected indicators
+        for ind_id in indicator_ids:
+            latest_obs = db.execute(
+                select(Observation)
+                .where(Observation.indicator_id == ind_id, Observation.status == "ACTIVE")
+                .order_by(Observation.observation_date.desc())
+                .limit(1)
+            ).scalar_one_or_none()
+            if latest_obs:
+                indicator = db.get(Indicator, ind_id)
+                if indicator:
+                    indicator.latest_observation_date = latest_obs.observation_date
+                    indicator.latest_value = latest_obs.value
+
+        db.commit()
+
+        return {
+            "extracted": extracted_count,
+            "inserted": inserted_count,
+            "revised": revised_count,
+            "skipped": skipped_count,
+        }
+
     # Integrated revision history query (replaces separate revision_service)
     @staticmethod
     def list_revisions(
@@ -587,4 +724,6 @@ __all__ = [
     "ObservationService",
     "RevisionService",
     "IngestionService",
+    "StorageService",
+    "storage_service",
 ]
