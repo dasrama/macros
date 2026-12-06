@@ -1,3 +1,4 @@
+<img width="1277" height="708" alt="Screenshot 2026-12-06 at 11 33 58 AM" src="https://github.com/user-attachments/assets/494fc16f-a4ce-4994-9782-f2d06402e42f" />
 # RBI India Economic Indicators Dashboard — Backend API
 
 An enterprise-ready backend designed to ingest, normalize, track revisions, and serve official Reserve Bank of India (RBI) economic indicators (such as CPI Inflation, USD/INR Forex Rates, UPI Volumes, and Monetary Policy metrics) to power public-facing dashboards and reports.
