@@ -8,16 +8,16 @@ engine_kwargs = {"echo": False}
 connect_args = {}
 
 if settings.sync_database_url.startswith("postgres"):
-    # Production Supabase PostgreSQL connection pool settings (QueuePool)
+    # Production Neon PostgreSQL connection pool settings (QueuePool)
     engine_kwargs.update({
         "pool_size": 10,
         "max_overflow": 20,
         "pool_pre_ping": True,
-        "pool_recycle": 300,  # Supavisor transaction pooler idle timeout is ~10 min
+        "pool_recycle": 300,  # Handle Neon compute auto-suspend / idle timeouts
     })
-    # Supavisor transaction pooler (port 6543) requires disabling prepared statements in psycopg3
+    # Neon PgBouncer (-pooler) transaction mode requires disabling prepared statements in psycopg3
     connect_args["prepare_threshold"] = None
-    if "supabase" in settings.sync_database_url and "sslmode" not in settings.sync_database_url:
+    if "neon.tech" in settings.sync_database_url and "sslmode" not in settings.sync_database_url:
         connect_args["sslmode"] = "require"
 
 engine = create_engine(

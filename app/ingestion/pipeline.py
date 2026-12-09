@@ -77,7 +77,7 @@ class IngestionPipeline:
                 )
                 return result
 
-            # Upload/backup to storage service (Supabase Storage in cloud, local directory otherwise)
+            # Upload/backup to storage service (Neon / S3 object storage in cloud, local directory otherwise)
             storage_res = storage_service.upload_file(
                 downloaded_file,
                 destination_rel_path=f"{self.indicator.slug}/{today_str}/{downloaded_file.name}",

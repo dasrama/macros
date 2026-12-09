@@ -130,8 +130,9 @@ def test_storage_service_local_fallback(tmp_path):
     from app.storage import StorageService
 
     service = StorageService(
-        supabase_url=None,
-        supabase_key=None,
+        s3_endpoint_url="",
+        s3_access_key_id="",
+        s3_secret_access_key="",
         raw_base_dir=tmp_path / "raw",
         processed_base_dir=tmp_path / "processed",
     )
@@ -153,43 +154,39 @@ def test_storage_service_local_fallback(tmp_path):
 
 
 def test_storage_service_cloud_mode(tmp_path, monkeypatch):
-    import httpx
+    import io
     from app.storage import StorageService
 
     service = StorageService(
-        supabase_url="https://xyzcompany.supabase.co",
-        supabase_key="secret-service-key",
+        s3_endpoint_url="https://storage.neon.tech",
+        s3_access_key_id="test-access-key",
+        s3_secret_access_key="test-secret-key",
         raw_base_dir=tmp_path / "raw",
         processed_base_dir=tmp_path / "processed",
     )
     assert service.is_cloud_enabled is True
 
-    class MockResponse:
-        def __init__(self, status_code=200, content=b"uploaded"):
-            self.status_code = status_code
-            self.content = content
-            self.is_success = status_code < 400
-            self.text = "ok"
+    class MockS3Client:
+        def put_object(self, Bucket, Key, Body, ContentType):
+            assert Bucket == "rbi-raw-data"
+            assert Key == "cpi/test.xlsx"
+            assert Body == b"dummy-excel-data"
+            return {"ResponseMetadata": {"HTTPStatusCode": 200}}
 
-    def mock_post(self, url, *args, **kwargs):
-        assert "xyzcompany.supabase.co/storage/v1/object/rbi-raw-data/cpi/test.xlsx" in url
-        assert kwargs["headers"]["Authorization"] == "Bearer secret-service-key"
-        return MockResponse(200)
+        def get_object(self, Bucket, Key):
+            assert Bucket == "rbi-raw-data"
+            assert Key == "cpi/test.xlsx"
+            return {"Body": io.BytesIO(b"cloud-content")}
 
-    def mock_get(self, url, *args, **kwargs):
-        assert "xyzcompany.supabase.co/storage/v1/object/authenticated/rbi-raw-data/cpi/test.xlsx" in url
-        return MockResponse(200, content=b"cloud-content")
-
-    monkeypatch.setattr(httpx.Client, "post", mock_post)
-    monkeypatch.setattr(httpx.Client, "get", mock_get)
+    monkeypatch.setattr(service, "_get_s3_client", lambda: MockS3Client())
 
     res = service.upload_file(
         b"dummy-excel-data",
         destination_rel_path="cpi/test.xlsx",
         bucket_type="raw",
     )
-    assert res["storage_type"] == "supabase"
-    assert "https://xyzcompany.supabase.co/storage/v1/object/public/rbi-raw-data/cpi/test.xlsx" in res["url"]
+    assert res["storage_type"] == "s3"
+    assert res["url"] == "https://storage.neon.tech/rbi-raw-data/cpi/test.xlsx"
 
     downloaded = service.download_file("cpi/test.xlsx", bucket_type="raw")
     assert downloaded == b"cloud-content"

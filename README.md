@@ -20,8 +20,8 @@ rbi-india-explained/
 │   │       ├── ingestion.py      # Ingestion Jobs & Raw Files (FR-5, FR-7)
 │   │       └── router.py         # Consolidated API router
 │   ├── config/
-│   │   ├── config.py             # Supabase PostgreSQL & Storage configuration
-│   │   ├── database.py           # Supavisor pooler engine & SessionLocal setup
+│   │   ├── config.py             # Neon PostgreSQL & Object Storage configuration
+│   │   ├── database.py           # Neon PgBouncer pooler engine & SessionLocal setup
 │   │   └── logging.py            # Structured console logging
 │   ├── ingestion/
 │   │   ├── base.py               # Downloader & Parser abstract interfaces
@@ -31,7 +31,7 @@ rbi-india-explained/
 │   ├── services.py               # CatalogService, ObservationService, IngestionService
 │   ├── utils.py                  # SHA-256 hashing & date normalization
 │   └── main.py                   # FastAPI app entrypoint with CORS & lifespan hooks
-├── alembic/                      # Database migrations (Supabase PostgreSQL)
+├── alembic/                      # Database migrations (Neon PostgreSQL)
 │   └── versions/
 ├── scripts/
 │   └── seed_initial_data.py      # Idempotent seeder for categories, sources & MVP metrics
@@ -66,15 +66,16 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-### 2. Configure Supabase PostgreSQL
-Set your Supabase database and storage credentials in `.env`:
+### 2. Configure Neon PostgreSQL
+Set your Neon database credentials in `.env` (see [NEON_AGENT_SETUP_GUIDE.md](NEON_AGENT_SETUP_GUIDE.md) for CLI setup):
 ```env
-DATABASE_URL="postgresql+psycopg://postgres.[project-ref]:[password]@aws-0-[region].pooler.supabase.com:6543/postgres"
-DATABASE_DIRECT_URL="postgresql+psycopg://postgres.[project-ref]:[password]@aws-0-[region].pooler.supabase.com:5432/postgres"
+DATABASE_URL="postgresql+psycopg://[user]:[password]@ep-[endpoint-id]-pooler.[region].aws.neon.tech/neondb?sslmode=require"
+DATABASE_DIRECT_URL="postgresql+psycopg://[user]:[password]@ep-[endpoint-id].[region].aws.neon.tech/neondb?sslmode=require"
 
-SUPABASE_URL="https://[project-ref].supabase.co"
-SUPABASE_KEY="your-anon-or-service-role-key"
-SUPABASE_SERVICE_ROLE_KEY="your-service-role-key"
+# Optional S3-compatible Object Storage:
+# S3_ENDPOINT_URL="https://[endpoint].neon.tech"
+# S3_ACCESS_KEY_ID="your-access-key-id"
+# S3_SECRET_ACCESS_KEY="your-secret-access-key"
 ```
 
 ### 3. Run Alembic Migrations

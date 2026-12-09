@@ -8,18 +8,19 @@ class Settings(BaseSettings):
     DEBUG: bool = True
     API_V1_STR: str = "/api/v1"
 
-    # Supabase PostgreSQL Configuration
-    # 1. Transaction Pooler (Port 6543) for runtime queries:
-    DATABASE_URL: str = "postgresql+psycopg://postgres:postgres@localhost:6543/postgres"
-    # 2. Direct Session Connection (Port 5432) for Alembic DDL migrations:
+    # Neon PostgreSQL Configuration
+    # 1. Pooled Connection (-pooler via PgBouncer) for runtime queries:
+    DATABASE_URL: str = "postgresql+psycopg://postgres:postgres@localhost:5432/neondb"
+    # 2. Direct Connection (standard hostname without -pooler) for Alembic DDL migrations:
     DATABASE_DIRECT_URL: str | None = None
 
-    # Supabase Cloud Configuration
-    SUPABASE_URL: str | None = None
-    SUPABASE_KEY: str | None = None
-    SUPABASE_SERVICE_ROLE_KEY: str | None = None
-    SUPABASE_STORAGE_BUCKET_RAW: str = "rbi-raw-data"
-    SUPABASE_STORAGE_BUCKET_PROCESSED: str = "rbi-processed-data"
+    # Neon / S3-Compatible Object Storage Configuration (Optional - falls back to local data/ if unset)
+    S3_ENDPOINT_URL: str | None = None
+    S3_ACCESS_KEY_ID: str | None = None
+    S3_SECRET_ACCESS_KEY: str | None = None
+    S3_REGION: str = "auto"
+    STORAGE_BUCKET_RAW: str = "rbi-raw-data"
+    STORAGE_BUCKET_PROCESSED: str = "rbi-processed-data"
 
     # Data Storage Directories (Temporary scratch/cache paths)
     RAW_DATA_DIR: str = "./data/raw"

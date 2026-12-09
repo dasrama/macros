@@ -436,7 +436,7 @@ class ObservationService:
         revision_reason: Optional[str] = None,
     ) -> Dict[str, int]:
         """
-        High-performance Supabase PostgreSQL bulk upsert for time-series observations.
+        High-performance Neon PostgreSQL bulk upsert for time-series observations.
         
         Uses PostgreSQL ON CONFLICT (indicator_id, observation_date, status) DO UPDATE
         with automatic DataRevision tracking.
@@ -492,7 +492,7 @@ class ObservationService:
                             new_value=r.value,
                             difference=diff,
                             percentage_change=pct_change,
-                            revision_reason=revision_reason or "Supabase bulk pipeline upsert",
+                            revision_reason=revision_reason or "Neon bulk pipeline upsert",
                         )
                     )
                     revised_count += 1

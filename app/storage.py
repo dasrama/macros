@@ -1,7 +1,6 @@
 import mimetypes
 from pathlib import Path
 from typing import Any, Dict, Optional, Union
-import httpx
 
 from app.config.config import settings
 from app.config.logging import logger
@@ -18,47 +17,51 @@ MIME_TYPES = {
 
 class StorageService:
     """
-    Supabase Storage Service for raw and processed economic data.
-    
-    Uploads and downloads files directly from Supabase Storage buckets
-    ('rbi-raw-data' and 'rbi-processed-data'). Caches files locally
-    for rapid parser execution.
+    Neon / S3-compatible Object Storage Service for raw and processed economic data.
+
+    Uploads and downloads files using S3-compatible object storage when configured
+    (e.g., Neon Object Storage), with automatic local disk caching and fallback
+    under data/raw and data/processed.
     """
 
     def __init__(
         self,
-        supabase_url: Optional[str] = None,
-        supabase_key: Optional[str] = None,
+        s3_endpoint_url: Optional[str] = None,
+        s3_access_key_id: Optional[str] = None,
+        s3_secret_access_key: Optional[str] = None,
+        s3_region: Optional[str] = None,
         raw_bucket: Optional[str] = None,
         processed_bucket: Optional[str] = None,
         raw_base_dir: Optional[Union[str, Path]] = None,
         processed_base_dir: Optional[Union[str, Path]] = None,
     ):
-        if supabase_url is not None:
-            self.supabase_url = supabase_url.rstrip("/")
-        else:
-            self.supabase_url = (settings.SUPABASE_URL or "").rstrip("/")
-
-        if supabase_key is not None:
-            self.supabase_key = supabase_key
-        else:
-            self.supabase_key = (
-                settings.SUPABASE_SERVICE_ROLE_KEY
-                or settings.SUPABASE_KEY
-                or ""
-            )
-        self.raw_bucket = raw_bucket or settings.SUPABASE_STORAGE_BUCKET_RAW
-        self.processed_bucket = processed_bucket or settings.SUPABASE_STORAGE_BUCKET_PROCESSED
+        self.s3_endpoint_url = (
+            s3_endpoint_url.rstrip("/")
+            if s3_endpoint_url is not None
+            else (settings.S3_ENDPOINT_URL or "").rstrip("/")
+        )
+        self.s3_access_key_id = (
+            s3_access_key_id if s3_access_key_id is not None else (settings.S3_ACCESS_KEY_ID or "")
+        )
+        self.s3_secret_access_key = (
+            s3_secret_access_key
+            if s3_secret_access_key is not None
+            else (settings.S3_SECRET_ACCESS_KEY or "")
+        )
+        self.s3_region = s3_region or settings.S3_REGION
+        self.raw_bucket = raw_bucket or settings.STORAGE_BUCKET_RAW
+        self.processed_bucket = processed_bucket or settings.STORAGE_BUCKET_PROCESSED
         self.raw_base_dir = Path(raw_base_dir or settings.RAW_DATA_DIR)
         self.processed_base_dir = Path(processed_base_dir or settings.PROCESSED_DATA_DIR)
 
     @property
     def is_cloud_enabled(self) -> bool:
-        """True if real Supabase credentials are configured."""
+        """True if S3-compatible object storage credentials are configured."""
         return bool(
-            self.supabase_url
-            and self.supabase_key
-            and "[project-ref]" not in self.supabase_url
+            self.s3_endpoint_url
+            and self.s3_access_key_id
+            and self.s3_secret_access_key
+            and "[endpoint]" not in self.s3_endpoint_url
         )
 
     def _get_target(self, bucket_type: str) -> tuple[str, Path]:
@@ -66,6 +69,18 @@ class StorageService:
         if bucket_type == "processed":
             return self.processed_bucket, self.processed_base_dir
         return self.raw_bucket, self.raw_base_dir
+
+    def _get_s3_client(self):
+        """Lazily creates an S3-compatible client (requires boto3)."""
+        import boto3
+
+        return boto3.client(
+            "s3",
+            endpoint_url=self.s3_endpoint_url,
+            aws_access_key_id=self.s3_access_key_id,
+            aws_secret_access_key=self.s3_secret_access_key,
+            region_name=self.s3_region,
+        )
 
     def upload_file(
         self,
@@ -75,7 +90,7 @@ class StorageService:
         content_type: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
-        Saves a file locally, and uploads to Supabase if configured.
+        Saves a file locally, and uploads to S3-compatible Object Storage if configured.
         """
         destination_rel_path = destination_rel_path.lstrip("/")
         bucket, base_dir = self._get_target(bucket_type)
@@ -93,30 +108,32 @@ class StorageService:
         local_dest.parent.mkdir(parents=True, exist_ok=True)
         local_dest.write_bytes(data_bytes)
 
-        # 3. If Supabase is enabled, upload to cloud bucket
+        # 3. If cloud object storage is enabled, upload to S3 bucket
         if self.is_cloud_enabled:
-            mime = content_type or MIME_TYPES.get(local_dest.suffix.lower()) or mimetypes.guess_type(destination_rel_path)[0] or "application/octet-stream"
-            url = f"{self.supabase_url}/storage/v1/object/{bucket}/{destination_rel_path}"
-            headers = {
-                "Authorization": f"Bearer {self.supabase_key}",
-                "apiKey": self.supabase_key,
-                "Content-Type": mime,
-                "x-upsert": "true",
-            }
+            mime = (
+                content_type
+                or MIME_TYPES.get(local_dest.suffix.lower())
+                or mimetypes.guess_type(destination_rel_path)[0]
+                or "application/octet-stream"
+            )
             try:
-                with httpx.Client(timeout=30.0) as client:
-                    resp = client.post(url, content=data_bytes, headers=headers)
-                    if resp.is_success:
-                        public_url = f"{self.supabase_url}/storage/v1/object/public/{bucket}/{destination_rel_path}"
-                        logger.info(f"Saved file to Supabase: {bucket}/{destination_rel_path}")
-                        return {
-                            "storage_type": "supabase",
-                            "bucket": bucket,
-                            "path": destination_rel_path,
-                            "url": public_url,
-                            "size_bytes": len(data_bytes),
-                            "local_path": str(local_dest),
-                        }
+                client = self._get_s3_client()
+                client.put_object(
+                    Bucket=bucket,
+                    Key=destination_rel_path,
+                    Body=data_bytes,
+                    ContentType=mime,
+                )
+                object_url = f"{self.s3_endpoint_url}/{bucket}/{destination_rel_path}"
+                logger.info(f"Saved file to Object Storage: {bucket}/{destination_rel_path}")
+                return {
+                    "storage_type": "s3",
+                    "bucket": bucket,
+                    "path": destination_rel_path,
+                    "url": object_url,
+                    "size_bytes": len(data_bytes),
+                    "local_path": str(local_dest),
+                }
             except Exception as exc:
                 logger.warning(f"Cloud upload failed ({exc}), using local copy: {local_dest}")
 
@@ -132,36 +149,31 @@ class StorageService:
 
     def download_file(self, rel_path: str, bucket_type: str = "raw") -> bytes:
         """
-        Reads a file. Tries Supabase first if enabled, then falls back to local disk.
+        Reads a file. Tries S3-compatible Object Storage first if enabled, then local disk.
         """
         rel_path = rel_path.lstrip("/")
         bucket, base_dir = self._get_target(bucket_type)
         local_file = base_dir / rel_path
 
-        # Try cloud download if enabled
         if self.is_cloud_enabled:
-            url = f"{self.supabase_url}/storage/v1/object/authenticated/{bucket}/{rel_path}"
-            headers = {"Authorization": f"Bearer {self.supabase_key}", "apiKey": self.supabase_key}
             try:
-                with httpx.Client(timeout=30.0) as client:
-                    resp = client.get(url, headers=headers)
-                    if resp.is_success:
-                        return resp.content
+                client = self._get_s3_client()
+                obj = client.get_object(Bucket=bucket, Key=rel_path)
+                return obj["Body"].read()
             except Exception as exc:
                 logger.warning(f"Cloud download failed ({exc}), trying local disk.")
 
-        # Local disk fallback
         if local_file.exists():
             return local_file.read_bytes()
 
         raise FileNotFoundError(f"File not found in cloud storage or local disk: {rel_path}")
 
     def get_public_url(self, rel_path: str, bucket_type: str = "raw") -> Optional[str]:
-        """Returns the public web URL if cloud storage is configured."""
+        """Returns the object URL if cloud storage is configured."""
         if not self.is_cloud_enabled:
             return None
         bucket, _ = self._get_target(bucket_type)
-        return f"{self.supabase_url}/storage/v1/object/public/{bucket}/{rel_path.lstrip('/')}"
+        return f"{self.s3_endpoint_url}/{bucket}/{rel_path.lstrip('/')}"
 
 
 # Default singleton instance

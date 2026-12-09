@@ -1,4 +1,4 @@
-"""supabase_optimizations
+"""neon_postgres_optimizations
 
 Revision ID: 3a8c1f9d2e4b
 Revises: 2e31edb6d815
