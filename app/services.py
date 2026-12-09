@@ -3,7 +3,6 @@ from typing import Dict, List, Optional, Tuple
 from sqlalchemy import case, func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session, joinedload
-from app.storage import StorageService, storage_service
 
 from app.models import (
     DataSource,
@@ -150,11 +149,6 @@ class CatalogService:
         return db.execute(stmt).scalar_one_or_none()
 
     @staticmethod
-    def get_indicator_by_slug(db: Session, slug: str) -> Optional[Indicator]:
-        stmt = select(Indicator).where(Indicator.slug == slug)
-        return db.execute(stmt).scalar_one_or_none()
-
-    @staticmethod
     def get_indicator_with_details(db: Session, indicator_id: int) -> Optional[Indicator]:
         stmt = (
             select(Indicator)
@@ -228,42 +222,11 @@ class CatalogService:
         return db_obj
 
 
-# Backward compatibility aliases
-class CategoryService:
-    get_by_id = staticmethod(CatalogService.get_category_by_id)
-    get_by_slug = staticmethod(CatalogService.get_category_by_slug)
-    list = staticmethod(CatalogService.list_categories)
-    create = staticmethod(CatalogService.create_category)
-    update = staticmethod(CatalogService.update_category)
-
-
-class DataSourceService:
-    get_by_id = staticmethod(CatalogService.get_source_by_id)
-    get_by_code = staticmethod(CatalogService.get_source_by_code)
-    list = staticmethod(CatalogService.list_sources)
-    create = staticmethod(CatalogService.create_source)
-    update = staticmethod(CatalogService.update_source)
-
-
-class IndicatorService:
-    get_by_id = staticmethod(CatalogService.get_indicator_by_id)
-    get_by_code = staticmethod(CatalogService.get_indicator_by_code)
-    get_by_slug = staticmethod(CatalogService.get_indicator_by_slug)
-    get_with_details = staticmethod(CatalogService.get_indicator_with_details)
-    list = staticmethod(CatalogService.list_indicators)
-    create = staticmethod(CatalogService.create_indicator)
-    update = staticmethod(CatalogService.update_indicator)
-
-
 # ===========================================================================
 # 2. Observation & Time Series Service (FR-11, FR-13, FR-16)
 # ===========================================================================
 
 class ObservationService:
-    @staticmethod
-    def get_by_id(db: Session, observation_id: int) -> Optional[Observation]:
-        return db.get(Observation, observation_id)
-
     @staticmethod
     def get_for_indicator(
         db: Session,
@@ -345,89 +308,6 @@ class ObservationService:
             latest_date=indicator.latest_observation_date,
             latest_value=indicator.latest_value,
         )
-
-    @staticmethod
-    def upsert_observation(
-        db: Session,
-        obj_in: ObservationCreate,
-        revision_reason: Optional[str] = None,
-    ) -> Tuple[Observation, bool, Optional[DataRevision]]:
-        """Upsert observation preserving revision history (FR-13)."""
-        stmt = select(Observation).where(
-            Observation.indicator_id == obj_in.indicator_id,
-            Observation.observation_date == obj_in.observation_date,
-            Observation.status == "ACTIVE",
-        )
-        existing = db.execute(stmt).scalar_one_or_none()
-
-        if existing is None:
-            new_obs = Observation(
-                indicator_id=obj_in.indicator_id,
-                raw_file_id=obj_in.raw_file_id,
-                observation_date=obj_in.observation_date,
-                value=obj_in.value,
-                units=obj_in.units,
-                is_provisional=obj_in.is_provisional,
-                is_revised=False,
-                revision_number=0,
-                status="ACTIVE",
-                yoy_change=obj_in.yoy_change,
-                metadata_json=obj_in.metadata_json,
-            )
-            db.add(new_obs)
-            db.flush()
-            ObservationService._update_indicator_latest(db, obj_in.indicator_id, new_obs)
-            db.commit()
-            db.refresh(new_obs)
-            return new_obs, True, None
-
-        revision = None
-        if abs(existing.value - obj_in.value) > 1e-6:
-            diff = obj_in.value - existing.value
-            pct_change = (diff / existing.value * 100.0) if existing.value != 0 else None
-
-            revision = DataRevision(
-                indicator_id=existing.indicator_id,
-                observation_id=existing.id,
-                raw_file_id=obj_in.raw_file_id,
-                observation_date=existing.observation_date,
-                previous_value=existing.value,
-                new_value=obj_in.value,
-                difference=diff,
-                percentage_change=pct_change,
-                revision_reason=revision_reason or "Updated value from source file",
-            )
-            db.add(revision)
-
-            existing.value = obj_in.value
-            existing.raw_file_id = obj_in.raw_file_id
-            existing.is_revised = True
-            existing.is_provisional = obj_in.is_provisional
-            existing.revision_number += 1
-            if obj_in.yoy_change is not None:
-                existing.yoy_change = obj_in.yoy_change
-            if obj_in.units:
-                existing.units = obj_in.units
-            if obj_in.metadata_json:
-                existing.metadata_json = obj_in.metadata_json
-
-            ObservationService._update_indicator_latest(db, existing.indicator_id, existing)
-            db.commit()
-            db.refresh(existing)
-            return existing, False, revision
-
-        return existing, False, None
-
-    @staticmethod
-    def _update_indicator_latest(db: Session, indicator_id: int, obs: Observation) -> None:
-        indicator = db.get(Indicator, indicator_id)
-        if indicator:
-            if (
-                indicator.latest_observation_date is None
-                or obs.observation_date >= indicator.latest_observation_date
-            ):
-                indicator.latest_observation_date = obs.observation_date
-                indicator.latest_value = obs.value
 
     @staticmethod
     def bulk_upsert_observations(
@@ -584,10 +464,6 @@ class ObservationService:
         return items, total
 
 
-class RevisionService:
-    list_for_indicator = staticmethod(ObservationService.list_revisions)
-
-
 # ===========================================================================
 # 3. Ingestion & Raw Files Service (FR-5, FR-6, FR-7)
 # ===========================================================================
@@ -718,12 +594,6 @@ class IngestionService:
 
 __all__ = [
     "CatalogService",
-    "CategoryService",
-    "DataSourceService",
-    "IndicatorService",
     "ObservationService",
-    "RevisionService",
     "IngestionService",
-    "StorageService",
-    "storage_service",
 ]

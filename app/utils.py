@@ -34,8 +34,3 @@ def parse_flexible_date(date_input: Union[str, date, datetime]) -> date:
     date_str = str(date_input).strip()
     parsed = dateutil.parser.parse(date_str, dayfirst=True)
     return parsed.date()
-
-
-def normalize_to_month_start(d: date) -> date:
-    """Normalize any date within a month to the 1st of that month."""
-    return date(d.year, d.month, 1)

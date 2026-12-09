@@ -168,13 +168,6 @@ class StorageService:
 
         raise FileNotFoundError(f"File not found in cloud storage or local disk: {rel_path}")
 
-    def get_public_url(self, rel_path: str, bucket_type: str = "raw") -> Optional[str]:
-        """Returns the object URL if cloud storage is configured."""
-        if not self.is_cloud_enabled:
-            return None
-        bucket, _ = self._get_target(bucket_type)
-        return f"{self.s3_endpoint_url}/{bucket}/{rel_path.lstrip('/')}"
-
 
 # Default singleton instance
 storage_service = StorageService()

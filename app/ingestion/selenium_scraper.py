@@ -16,7 +16,8 @@ from app.config.logging import logger
 from app.ingestion.selenium_driver import create_chrome_driver
 from app.models import Indicator
 from app.schemas import IngestionJobCreate, ObservationCreate, RawFileCreate
-from app.services import CatalogService, IngestionService, ObservationService, storage_service
+from app.services import CatalogService, IngestionService, ObservationService
+from app.storage import storage_service
 from app.utils import calculate_file_hash, parse_flexible_date
 
 

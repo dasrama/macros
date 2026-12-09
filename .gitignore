@@ -38,11 +38,6 @@ data/raw/
 data/processed/
 data/exports/
 
-# Testing & Coverage
-.pytest_cache/
-.coverage
-htmlcov/
-
 # IDE & OS
 .vscode/
 .idea/
@@ -50,3 +45,6 @@ htmlcov/
 *.swo
 .DS_Store
 
+.agents
+CODEBASE_HYGIENE_SKILL.md
+NEON_AGENT_SETUP_GUIDE.md

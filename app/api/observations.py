@@ -1,8 +1,10 @@
 from datetime import date
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 from app.api.deps import get_db, get_pagination
+from app.models import Observation
 from app.schemas import (
     ChartSeriesResponse,
     DataRevisionResponse,
@@ -76,7 +78,14 @@ def create_or_update_observation(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Mismatched indicator_id in URL ({indicator_id}) and body ({obs_in.indicator_id})",
         )
-    obs, _, _ = ObservationService.upsert_observation(db, obs_in, revision_reason=revision_reason)
+    ObservationService.bulk_upsert_observations(db, [obs_in], revision_reason=revision_reason)
+    obs = db.execute(
+        select(Observation).where(
+            Observation.indicator_id == obs_in.indicator_id,
+            Observation.observation_date == obs_in.observation_date,
+            Observation.status == "ACTIVE",
+        )
+    ).scalar_one()
     return obs
 
 

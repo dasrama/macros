@@ -35,10 +35,8 @@ rbi-india-explained/
 │   └── versions/
 ├── scripts/
 │   └── seed_initial_data.py      # Idempotent seeder for categories, sources & MVP metrics
-├── tests/                        # Fast, isolated test suite (11 passing tests)
 ├── .env.example                  # Environment configuration template
-├── requirements.txt              # Project dependencies
-└── pytest.ini                    # Pytest test configuration
+└── requirements.txt              # Project dependencies
 ```
 
 ---
@@ -111,9 +109,4 @@ Raw files are saved in `data/raw/{indicator_slug}/{yyyy-mm-dd}/` and cleaned ser
 You can also trigger it via the REST API:
 ```bash
 curl -X POST "http://localhost:8000/api/v1/ingestion/trigger-selenium?indicator=all"
-```
-
-### 7. Run Test Suite
-```bash
-pytest -v
 ```
