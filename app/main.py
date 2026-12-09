@@ -1,7 +1,6 @@
 from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import RedirectResponse
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 from app.api.catalog import router as catalogRouter
@@ -74,9 +73,3 @@ def health_check(db: Session = Depends(get_db)) -> HealthCheckResponse:
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=str(exc),
         )
-
-
-@app.get("/", include_in_schema=False)
-def root():
-    """Redirect root access directly to interactive Swagger API documentation."""
-    return RedirectResponse(url="/docs")

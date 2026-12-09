@@ -24,7 +24,6 @@ class Settings(BaseSettings):
     # Data Storage Directories (Temporary scratch/cache paths)
     RAW_DATA_DIR: str = "./data/raw"
     PROCESSED_DATA_DIR: str = "./data/processed"
-    EXPORTS_DATA_DIR: str = "./data/exports"
 
     # Logging
     LOG_LEVEL: str = "INFO"
@@ -59,7 +58,6 @@ class Settings(BaseSettings):
         """Create storage directories if they do not exist."""
         Path(self.RAW_DATA_DIR).mkdir(parents=True, exist_ok=True)
         Path(self.PROCESSED_DATA_DIR).mkdir(parents=True, exist_ok=True)
-        Path(self.EXPORTS_DATA_DIR).mkdir(parents=True, exist_ok=True)
 
     model_config = SettingsConfigDict(
         env_file=".env",
