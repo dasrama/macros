@@ -1,10 +1,16 @@
 from contextlib import asynccontextmanager
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import RedirectResponse
-from app.api.router import api_router
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+from app.api.catalog import router as catalogRouter
+from app.api.deps import get_db
+from app.api.ingestion import router as ingestionRouter
+from app.api.observations import router as observationsRouter
 from app.config.config import settings
 from app.config.logging import logger
+from app.schemas import HealthCheckResponse
 
 
 @asynccontextmanager
@@ -38,12 +44,39 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Mount API v1 router
-app.include_router(api_router, prefix=settings.API_V1_STR)
+# Mount API routers with explicit prefixes and tags
+app.include_router(catalogRouter)
+app.include_router(observationsRouter, tags=["Observations & Time Series"])
+app.include_router(ingestionRouter, prefix="/ingestion", tags=["Ingestion & Jobs"])
+
+
+@app.get("/health", response_model=HealthCheckResponse, tags=["Health"])
+def health_check(db: Session = Depends(get_db)) -> HealthCheckResponse:
+    """Check API backend status and live database connectivity (FR-19)."""
+    try:
+        db_status = "connected"
+        try:
+            db.execute(text("SELECT 1"))
+        except Exception as db_exc:
+            db_status = f"unhealthy: {db_exc}"
+
+        return HealthCheckResponse(
+            status="ok" if db_status == "connected" else "degraded",
+            database_status=db_status,
+            environment=settings.APP_ENV,
+            app_name=settings.APP_NAME,
+        )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.exception(f"Unexpected error in health_check: {exc}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=str(exc),
+        )
 
 
 @app.get("/", include_in_schema=False)
 def root():
     """Redirect root access directly to interactive Swagger API documentation."""
     return RedirectResponse(url="/docs")
-

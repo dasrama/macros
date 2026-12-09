@@ -19,7 +19,6 @@ class HealthCheckResponse(BaseModel):
     database_status: str = "connected"
     environment: str
     app_name: str
-    version: str = "1.0.0"
 
 
 class PaginationParams(BaseModel):

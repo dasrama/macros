@@ -6,7 +6,6 @@ class Settings(BaseSettings):
     APP_NAME: str = "RBI India Economic Dashboard API"
     APP_ENV: str = "development"
     DEBUG: bool = True
-    API_V1_STR: str = "/api/v1"
 
     # Neon PostgreSQL Configuration
     # 1. Pooled Connection (-pooler via PgBouncer) for runtime queries:

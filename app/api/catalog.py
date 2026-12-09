@@ -2,6 +2,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 from app.api.deps import get_db, get_pagination
+from app.config.logging import logger
 from app.schemas import (
     CategoryCreate,
     CategoryResponse,
@@ -31,37 +32,61 @@ def list_categories(
     db: Session = Depends(get_db),
 ):
     """List indicator categories with pagination."""
-    items, total = CatalogService.list_categories(db, skip=pagination.offset, limit=pagination.page_size)
-    return PaginatedResponse.create(items, total, pagination)
+    try:
+        items, total = CatalogService.list_categories(db, skip=pagination.offset, limit=pagination.page_size)
+        return PaginatedResponse.create(items, total, pagination)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.exception(f"Unexpected error in list_categories: {exc}")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc))
 
 
 @router.post("/categories", response_model=CategoryResponse, status_code=status.HTTP_201_CREATED, tags=["Categories"])
 def create_category(category_in: CategoryCreate, db: Session = Depends(get_db)):
     """Create a new indicator category."""
-    if CatalogService.get_category_by_slug(db, category_in.slug):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Category with slug '{category_in.slug}' already exists",
-        )
-    return CatalogService.create_category(db, category_in)
+    try:
+        if CatalogService.get_category_by_slug(db, category_in.slug):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Category with slug '{category_in.slug}' already exists",
+            )
+        return CatalogService.create_category(db, category_in)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.exception(f"Unexpected error in create_category: {exc}")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc))
 
 
 @router.get("/categories/{category_id}", response_model=CategoryResponse, tags=["Categories"])
 def get_category(category_id: int, db: Session = Depends(get_db)):
     """Get category by ID."""
-    category = CatalogService.get_category_by_id(db, category_id)
-    if not category:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Category {category_id} not found")
-    return category
+    try:
+        category = CatalogService.get_category_by_id(db, category_id)
+        if not category:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Category {category_id} not found")
+        return category
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.exception(f"Unexpected error in get_category: {exc}")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc))
 
 
 @router.put("/categories/{category_id}", response_model=CategoryResponse, tags=["Categories"])
 def update_category(category_id: int, category_in: CategoryUpdate, db: Session = Depends(get_db)):
     """Update an existing category."""
-    category = CatalogService.get_category_by_id(db, category_id)
-    if not category:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Category {category_id} not found")
-    return CatalogService.update_category(db, category, category_in)
+    try:
+        category = CatalogService.get_category_by_id(db, category_id)
+        if not category:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Category {category_id} not found")
+        return CatalogService.update_category(db, category, category_in)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.exception(f"Unexpected error in update_category: {exc}")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc))
 
 
 # ---------------------------------------------------------------------------
@@ -75,37 +100,63 @@ def list_sources(
     db: Session = Depends(get_db),
 ):
     """List registered official RBI data sources."""
-    items, total = CatalogService.list_sources(db, is_active=is_active, skip=pagination.offset, limit=pagination.page_size)
-    return PaginatedResponse.create(items, total, pagination)
+    try:
+        items, total = CatalogService.list_sources(
+            db, is_active=is_active, skip=pagination.offset, limit=pagination.page_size
+        )
+        return PaginatedResponse.create(items, total, pagination)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.exception(f"Unexpected error in list_sources: {exc}")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc))
 
 
 @router.post("/sources", response_model=DataSourceResponse, status_code=status.HTTP_201_CREATED, tags=["Data Sources"])
 def create_source(source_in: DataSourceCreate, db: Session = Depends(get_db)):
     """Register a new official RBI data source."""
-    if CatalogService.get_source_by_code(db, source_in.code):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Data source with code '{source_in.code}' already exists",
-        )
-    return CatalogService.create_source(db, source_in)
+    try:
+        if CatalogService.get_source_by_code(db, source_in.code):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Data source with code '{source_in.code}' already exists",
+            )
+        return CatalogService.create_source(db, source_in)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.exception(f"Unexpected error in create_source: {exc}")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc))
 
 
 @router.get("/sources/{source_id}", response_model=DataSourceResponse, tags=["Data Sources"])
 def get_source(source_id: int, db: Session = Depends(get_db)):
     """Get data source by ID."""
-    source = CatalogService.get_source_by_id(db, source_id)
-    if not source:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Data source {source_id} not found")
-    return source
+    try:
+        source = CatalogService.get_source_by_id(db, source_id)
+        if not source:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Data source {source_id} not found")
+        return source
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.exception(f"Unexpected error in get_source: {exc}")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc))
 
 
 @router.put("/sources/{source_id}", response_model=DataSourceResponse, tags=["Data Sources"])
 def update_source(source_id: int, source_in: DataSourceUpdate, db: Session = Depends(get_db)):
     """Update data source details."""
-    source = CatalogService.get_source_by_id(db, source_id)
-    if not source:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Data source {source_id} not found")
-    return CatalogService.update_source(db, source, source_in)
+    try:
+        source = CatalogService.get_source_by_id(db, source_id)
+        if not source:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Data source {source_id} not found")
+        return CatalogService.update_source(db, source, source_in)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.exception(f"Unexpected error in update_source: {exc}")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc))
 
 
 # ---------------------------------------------------------------------------
@@ -121,41 +172,65 @@ def list_indicators(
     db: Session = Depends(get_db),
 ):
     """List indicators with filtering, search, and pagination (FR-15, FR-20)."""
-    items, total = CatalogService.list_indicators(
-        db,
-        category_id=category_id,
-        is_active=is_active,
-        search=search,
-        skip=pagination.offset,
-        limit=pagination.page_size,
-    )
-    return PaginatedResponse.create(items, total, pagination)
+    try:
+        items, total = CatalogService.list_indicators(
+            db,
+            category_id=category_id,
+            is_active=is_active,
+            search=search,
+            skip=pagination.offset,
+            limit=pagination.page_size,
+        )
+        return PaginatedResponse.create(items, total, pagination)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.exception(f"Unexpected error in list_indicators: {exc}")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc))
 
 
 @router.post("/indicators", response_model=IndicatorResponse, status_code=status.HTTP_201_CREATED, tags=["Indicators"])
 def create_indicator(indicator_in: IndicatorCreate, db: Session = Depends(get_db)):
     """Create a new economic indicator."""
-    if CatalogService.get_indicator_by_code(db, indicator_in.code):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Indicator with code '{indicator_in.code}' already exists",
-        )
-    return CatalogService.create_indicator(db, indicator_in)
+    try:
+        if CatalogService.get_indicator_by_code(db, indicator_in.code):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Indicator with code '{indicator_in.code}' already exists",
+            )
+        return CatalogService.create_indicator(db, indicator_in)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.exception(f"Unexpected error in create_indicator: {exc}")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc))
 
 
 @router.get("/indicators/{indicator_id}", response_model=IndicatorDetailResponse, tags=["Indicators"])
 def get_indicator(indicator_id: int, db: Session = Depends(get_db)):
     """Get indicator by ID including category and source details."""
-    indicator = CatalogService.get_indicator_with_details(db, indicator_id)
-    if not indicator:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Indicator {indicator_id} not found")
-    return indicator
+    try:
+        indicator = CatalogService.get_indicator_with_details(db, indicator_id)
+        if not indicator:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Indicator {indicator_id} not found")
+        return indicator
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.exception(f"Unexpected error in get_indicator: {exc}")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc))
 
 
 @router.put("/indicators/{indicator_id}", response_model=IndicatorResponse, tags=["Indicators"])
 def update_indicator(indicator_id: int, indicator_in: IndicatorUpdate, db: Session = Depends(get_db)):
     """Update indicator details."""
-    indicator = CatalogService.get_indicator_by_id(db, indicator_id)
-    if not indicator:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Indicator {indicator_id} not found")
-    return CatalogService.update_indicator(db, indicator, indicator_in)
+    try:
+        indicator = CatalogService.get_indicator_by_id(db, indicator_id)
+        if not indicator:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Indicator {indicator_id} not found")
+        return CatalogService.update_indicator(db, indicator, indicator_in)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.exception(f"Unexpected error in update_indicator: {exc}")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc))
