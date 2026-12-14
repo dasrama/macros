@@ -1,7 +1,7 @@
 from typing import Any, Dict, Optional
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response, status
 from sqlalchemy.orm import Session
-from app.api.deps import get_db, get_pagination
+from app.routes.deps import get_db, get_pagination
 from app.config.logging import logger
 from app.ingestion.selenium_scraper import RbiStatisticsScraper
 from app.schemas import (

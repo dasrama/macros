@@ -11,7 +11,7 @@ The backend adopts a maintainable, clean layout designed to avoid micro-file spr
 ```
 rbi-india-explained/
 ├── app/
-│   ├── api/
+│   ├── routes/
 │   │   ├── deps.py               # DB session and pagination dependencies
 │   │   ├── indicators.py         # Categories, Sources & Indicators (FR-15, FR-20)
 │   │   ├── charts.py             # Chart series (FR-16), Values & History (FR-13)

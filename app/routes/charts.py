@@ -3,7 +3,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
-from app.api.deps import get_db, get_pagination
+from app.routes.deps import get_db, get_pagination
 from app.config.logging import logger
 from app.models import IndicatorValue
 from app.schemas import (
