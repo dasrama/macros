@@ -7,17 +7,17 @@ from app.schemas import (
     CategoryCreate,
     CategoryResponse,
     CategoryUpdate,
-    DataSourceCreate,
-    DataSourceResponse,
-    DataSourceUpdate,
     IndicatorCreate,
     IndicatorDetailResponse,
     IndicatorResponse,
     IndicatorUpdate,
     PaginatedResponse,
     PaginationParams,
+    SourceCreate,
+    SourceResponse,
+    SourceUpdate,
 )
-from app.services import CatalogService
+from app.services import IndicatorService
 
 router = APIRouter()
 
@@ -33,7 +33,7 @@ def list_categories(
 ):
     """List indicator categories with pagination."""
     try:
-        items, total = CatalogService.list_categories(db, skip=pagination.offset, limit=pagination.page_size)
+        items, total = IndicatorService.list_categories(db, skip=pagination.offset, limit=pagination.page_size)
         return PaginatedResponse.create(items, total, pagination)
     except HTTPException:
         raise
@@ -46,12 +46,12 @@ def list_categories(
 def create_category(category_in: CategoryCreate, db: Session = Depends(get_db)):
     """Create a new indicator category."""
     try:
-        if CatalogService.get_category_by_slug(db, category_in.slug):
+        if IndicatorService.get_category_by_slug(db, category_in.slug):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=f"Category with slug '{category_in.slug}' already exists",
             )
-        return CatalogService.create_category(db, category_in)
+        return IndicatorService.create_category(db, category_in)
     except HTTPException:
         raise
     except Exception as exc:
@@ -63,7 +63,7 @@ def create_category(category_in: CategoryCreate, db: Session = Depends(get_db)):
 def get_category(category_id: int, db: Session = Depends(get_db)):
     """Get category by ID."""
     try:
-        category = CatalogService.get_category_by_id(db, category_id)
+        category = IndicatorService.get_category_by_id(db, category_id)
         if not category:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Category {category_id} not found")
         return category
@@ -78,10 +78,10 @@ def get_category(category_id: int, db: Session = Depends(get_db)):
 def update_category(category_id: int, category_in: CategoryUpdate, db: Session = Depends(get_db)):
     """Update an existing category."""
     try:
-        category = CatalogService.get_category_by_id(db, category_id)
+        category = IndicatorService.get_category_by_id(db, category_id)
         if not category:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Category {category_id} not found")
-        return CatalogService.update_category(db, category, category_in)
+        return IndicatorService.update_category(db, category, category_in)
     except HTTPException:
         raise
     except Exception as exc:
@@ -93,7 +93,7 @@ def update_category(category_id: int, category_in: CategoryUpdate, db: Session =
 # Data Sources Endpoints
 # ---------------------------------------------------------------------------
 
-@router.get("/sources", response_model=PaginatedResponse[DataSourceResponse], tags=["Data Sources"])
+@router.get("/sources", response_model=PaginatedResponse[SourceResponse], tags=["Data Sources"])
 def list_sources(
     is_active: Optional[bool] = Query(None, description="Filter active status"),
     pagination: PaginationParams = Depends(get_pagination),
@@ -101,7 +101,7 @@ def list_sources(
 ):
     """List registered official RBI data sources."""
     try:
-        items, total = CatalogService.list_sources(
+        items, total = IndicatorService.list_sources(
             db, is_active=is_active, skip=pagination.offset, limit=pagination.page_size
         )
         return PaginatedResponse.create(items, total, pagination)
@@ -112,16 +112,16 @@ def list_sources(
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc))
 
 
-@router.post("/sources", response_model=DataSourceResponse, status_code=status.HTTP_201_CREATED, tags=["Data Sources"])
-def create_source(source_in: DataSourceCreate, db: Session = Depends(get_db)):
+@router.post("/sources", response_model=SourceResponse, status_code=status.HTTP_201_CREATED, tags=["Data Sources"])
+def create_source(source_in: SourceCreate, db: Session = Depends(get_db)):
     """Register a new official RBI data source."""
     try:
-        if CatalogService.get_source_by_code(db, source_in.code):
+        if IndicatorService.get_source_by_code(db, source_in.code):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=f"Data source with code '{source_in.code}' already exists",
             )
-        return CatalogService.create_source(db, source_in)
+        return IndicatorService.create_source(db, source_in)
     except HTTPException:
         raise
     except Exception as exc:
@@ -129,11 +129,11 @@ def create_source(source_in: DataSourceCreate, db: Session = Depends(get_db)):
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc))
 
 
-@router.get("/sources/{source_id}", response_model=DataSourceResponse, tags=["Data Sources"])
+@router.get("/sources/{source_id}", response_model=SourceResponse, tags=["Data Sources"])
 def get_source(source_id: int, db: Session = Depends(get_db)):
     """Get data source by ID."""
     try:
-        source = CatalogService.get_source_by_id(db, source_id)
+        source = IndicatorService.get_source_by_id(db, source_id)
         if not source:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Data source {source_id} not found")
         return source
@@ -144,14 +144,14 @@ def get_source(source_id: int, db: Session = Depends(get_db)):
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc))
 
 
-@router.put("/sources/{source_id}", response_model=DataSourceResponse, tags=["Data Sources"])
-def update_source(source_id: int, source_in: DataSourceUpdate, db: Session = Depends(get_db)):
+@router.put("/sources/{source_id}", response_model=SourceResponse, tags=["Data Sources"])
+def update_source(source_id: int, source_in: SourceUpdate, db: Session = Depends(get_db)):
     """Update data source details."""
     try:
-        source = CatalogService.get_source_by_id(db, source_id)
+        source = IndicatorService.get_source_by_id(db, source_id)
         if not source:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Data source {source_id} not found")
-        return CatalogService.update_source(db, source, source_in)
+        return IndicatorService.update_source(db, source, source_in)
     except HTTPException:
         raise
     except Exception as exc:
@@ -163,7 +163,7 @@ def update_source(source_id: int, source_in: DataSourceUpdate, db: Session = Dep
 # Indicators Endpoints (FR-15, FR-20)
 # ---------------------------------------------------------------------------
 
-@router.get("/indicators", response_model=PaginatedResponse[IndicatorResponse], tags=["Indicators"])
+@router.get("", response_model=PaginatedResponse[IndicatorResponse], tags=["Indicators"])
 def list_indicators(
     category_id: Optional[int] = Query(None, description="Filter by category ID"),
     is_active: Optional[bool] = Query(None, description="Filter active status"),
@@ -173,7 +173,7 @@ def list_indicators(
 ):
     """List indicators with filtering, search, and pagination (FR-15, FR-20)."""
     try:
-        items, total = CatalogService.list_indicators(
+        items, total = IndicatorService.list_indicators(
             db,
             category_id=category_id,
             is_active=is_active,
@@ -189,16 +189,16 @@ def list_indicators(
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc))
 
 
-@router.post("/indicators", response_model=IndicatorResponse, status_code=status.HTTP_201_CREATED, tags=["Indicators"])
+@router.post("", response_model=IndicatorResponse, status_code=status.HTTP_201_CREATED, tags=["Indicators"])
 def create_indicator(indicator_in: IndicatorCreate, db: Session = Depends(get_db)):
     """Create a new economic indicator."""
     try:
-        if CatalogService.get_indicator_by_code(db, indicator_in.code):
+        if IndicatorService.get_indicator_by_code(db, indicator_in.code):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=f"Indicator with code '{indicator_in.code}' already exists",
             )
-        return CatalogService.create_indicator(db, indicator_in)
+        return IndicatorService.create_indicator(db, indicator_in)
     except HTTPException:
         raise
     except Exception as exc:
@@ -206,11 +206,11 @@ def create_indicator(indicator_in: IndicatorCreate, db: Session = Depends(get_db
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc))
 
 
-@router.get("/indicators/{indicator_id}", response_model=IndicatorDetailResponse, tags=["Indicators"])
+@router.get("/{indicator_id}", response_model=IndicatorDetailResponse, tags=["Indicators"])
 def get_indicator(indicator_id: int, db: Session = Depends(get_db)):
     """Get indicator by ID including category and source details."""
     try:
-        indicator = CatalogService.get_indicator_with_details(db, indicator_id)
+        indicator = IndicatorService.get_indicator_with_details(db, indicator_id)
         if not indicator:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Indicator {indicator_id} not found")
         return indicator
@@ -221,14 +221,14 @@ def get_indicator(indicator_id: int, db: Session = Depends(get_db)):
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc))
 
 
-@router.put("/indicators/{indicator_id}", response_model=IndicatorResponse, tags=["Indicators"])
+@router.put("/{indicator_id}", response_model=IndicatorResponse, tags=["Indicators"])
 def update_indicator(indicator_id: int, indicator_in: IndicatorUpdate, db: Session = Depends(get_db)):
     """Update indicator details."""
     try:
-        indicator = CatalogService.get_indicator_by_id(db, indicator_id)
+        indicator = IndicatorService.get_indicator_by_id(db, indicator_id)
         if not indicator:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Indicator {indicator_id} not found")
-        return CatalogService.update_indicator(db, indicator, indicator_in)
+        return IndicatorService.update_indicator(db, indicator, indicator_in)
     except HTTPException:
         raise
     except Exception as exc:

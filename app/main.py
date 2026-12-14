@@ -3,10 +3,10 @@ from fastapi import Depends, FastAPI, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 from sqlalchemy.orm import Session
-from app.api.catalog import router as catalogRouter
+from app.api.charts import router as chartsRouter
 from app.api.deps import get_db
-from app.api.ingestion import router as ingestionRouter
-from app.api.observations import router as observationsRouter
+from app.api.indicators import router as indicatorsRouter
+from app.api.scraper import router as scraperRouter
 from app.config.config import settings
 from app.config.logging import logger
 from app.schemas import HealthCheckResponse
@@ -44,9 +44,9 @@ app.add_middleware(
 )
 
 # Mount API routers with explicit prefixes and tags
-app.include_router(catalogRouter)
-app.include_router(observationsRouter, tags=["Observations & Time Series"])
-app.include_router(ingestionRouter, prefix="/ingestion", tags=["Ingestion & Jobs"])
+app.include_router(indicatorsRouter, prefix="/indicators")
+app.include_router(chartsRouter, prefix="/indicators", tags=["Charts & Data"])
+app.include_router(scraperRouter, prefix="/scraper", tags=["RBI Scraper"])
 
 
 @app.get("/health", response_model=HealthCheckResponse, tags=["Health"])

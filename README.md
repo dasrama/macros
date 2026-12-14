@@ -13,12 +13,9 @@ rbi-india-explained/
 ├── app/
 │   ├── api/
 │   │   ├── deps.py               # DB session and pagination dependencies
-│   │   └── v1/                   # Clean v1 routers (no redundant nested folders)
-│   │       ├── health.py         # System & database health check (FR-19)
-│   │       ├── catalog.py        # Categories, Sources & Indicators (FR-15, FR-20)
-│   │       ├── observations.py   # Observations, Series (FR-16), Revisions (FR-13)
-│   │       ├── ingestion.py      # Ingestion Jobs & Raw Files (FR-5, FR-7)
-│   │       └── router.py         # Consolidated API router
+│   │   ├── indicators.py         # Categories, Sources & Indicators (FR-15, FR-20)
+│   │   ├── charts.py             # Chart series (FR-16), Values & History (FR-13)
+│   │   └── scraper.py            # RBI Scraper runs, jobs & files (FR-5, FR-7)
 │   ├── config/
 │   │   ├── config.py             # Neon PostgreSQL & Object Storage configuration
 │   │   ├── database.py           # Neon PgBouncer pooler engine & SessionLocal setup
@@ -26,9 +23,9 @@ rbi-india-explained/
 │   ├── ingestion/
 │   │   ├── base.py               # Downloader & Parser abstract interfaces
 │   │   └── pipeline.py           # Ingestion pipeline with deduplication (FR-6)
-│   ├── models.py                 # Core SQLAlchemy models (all 7 tables in one place)
+│   ├── models.py                 # Core SQLAlchemy models (all 7 tables)
 │   ├── schemas.py                # Pydantic v2 schemas with PaginatedResponse helper
-│   ├── services.py               # CatalogService, ObservationService, IngestionService
+│   ├── services.py               # IndicatorService, ChartService, ScraperService
 │   ├── utils.py                  # SHA-256 hashing & date normalization
 │   └── main.py                   # FastAPI app entrypoint with CORS & lifespan hooks
 ├── alembic/                      # Database migrations (Neon PostgreSQL)
@@ -45,13 +42,13 @@ rbi-india-explained/
 
 | Table | Purpose | Key Columns |
 | :--- | :--- | :--- |
-| `indicator_categories` | Groups indicators (Inflation, Forex, Payments, etc.) | `id`, `name`, `slug`, `display_order` |
-| `data_sources` | Official sources (RBI DBIE, RBI Bulletin, NPCI) | `id`, `code`, `name`, `base_url`, `source_type` |
+| `categories` | Groups indicators (Inflation, Forex, Payments, etc.) | `id`, `name`, `slug`, `display_order` |
+| `sources` | Official sources (RBI DBIE, RBI Bulletin, NPCI) | `id`, `code`, `name`, `base_url`, `source_type` |
 | `indicators` | Metadata for each tracked metric | `id`, `category_id`, `source_id`, `code`, `slug`, `frequency`, `units`, `latest_value` |
-| `raw_files` | Downloaded file audit log with hash deduplication (FR-4, FR-5, FR-6) | `id`, `indicator_id`, `source_url`, `file_path`, `file_hash`, `download_timestamp` |
-| `observations` | Cleaned, normalized time-series data points (FR-8, FR-9, FR-11) | `id`, `indicator_id`, `observation_date`, `value`, `yoy_change`, `mom_change`, `status` |
-| `data_revisions` | Historical revision preservation (FR-13) | `id`, `indicator_id`, `observation_date`, `previous_value`, `new_value`, `difference` |
-| `ingestion_jobs` | Lifecycle tracking of scheduled/manual runs (FR-7) | `id`, `indicator_id`, `job_type`, `status`, `records_extracted`, `records_inserted` |
+| `downloaded_files` | Downloaded file audit log with hash deduplication | `id`, `indicator_id`, `source_url`, `file_path`, `file_hash`, `download_timestamp` |
+| `indicator_values` | Cleaned, normalized time-series data points | `id`, `indicator_id`, `observation_date`, `value`, `yoy_change`, `status` |
+| `audit_logs` | Historical audit log for value revisions | `id`, `indicator_id`, `observation_date`, `previous_value`, `new_value`, `difference` |
+| `scraper_jobs` | Lifecycle tracking of scheduled/manual scraper runs | `id`, `indicator_id`, `job_type`, `status`, `records_extracted`, `records_inserted` |
 
 ---
 
@@ -108,5 +105,5 @@ Raw files are saved in `data/raw/{indicator_slug}/{yyyy-mm-dd}/` and cleaned ser
 
 You can also trigger it via the REST API:
 ```bash
-curl -X POST "http://localhost:8000/api/v1/ingestion/trigger-selenium?indicator=all"
+curl -X POST "http://localhost:8000/scraper/run?indicator=all"
 ```

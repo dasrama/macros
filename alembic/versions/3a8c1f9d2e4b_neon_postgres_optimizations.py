@@ -19,30 +19,30 @@ depends_on: Union[str, Sequence[str], None] = None
 
 def upgrade() -> None:
     # 1. Unique constraint for ON CONFLICT upserts
-    with op.batch_alter_table("observations", schema=None) as batch_op:
+    with op.batch_alter_table("indicator_values", schema=None) as batch_op:
         batch_op.create_unique_constraint(
-            "uq_obs_indicator_date_status",
+            "uq_value_indicator_date_status",
             ["indicator_id", "observation_date", "status"],
         )
 
     # 2. Optimized Covering Index for Chart Queries (PostgreSQL INCLUDE clause)
     op.execute(
         """
-        CREATE INDEX IF NOT EXISTS idx_observations_chart_covering
-        ON observations (indicator_id, observation_date)
+        CREATE INDEX IF NOT EXISTS idx_indicator_values_chart_covering
+        ON indicator_values (indicator_id, observation_date)
         INCLUDE (value, yoy_change, is_provisional, is_revised)
         WHERE status = 'ACTIVE';
         """
     )
 
-    # 3. Automatic PostgreSQL trigger for DataRevision tracking
+    # 3. Automatic PostgreSQL trigger for AuditLog tracking
     op.execute(
         """
-        CREATE OR REPLACE FUNCTION trg_log_observation_revision_fn()
+        CREATE OR REPLACE FUNCTION trg_log_audit_log_fn()
         RETURNS TRIGGER AS $$
         BEGIN
             IF OLD.value IS DISTINCT FROM NEW.value THEN
-                INSERT INTO data_revisions (
+                INSERT INTO audit_logs (
                     indicator_id,
                     observation_id,
                     raw_file_id,
@@ -76,18 +76,18 @@ def upgrade() -> None:
         END;
         $$ LANGUAGE plpgsql;
 
-        DROP TRIGGER IF EXISTS trg_log_observation_revision ON observations;
-        CREATE TRIGGER trg_log_observation_revision
-        BEFORE UPDATE ON observations
+        DROP TRIGGER IF EXISTS trg_log_audit_log ON indicator_values;
+        CREATE TRIGGER trg_log_audit_log
+        BEFORE UPDATE ON indicator_values
         FOR EACH ROW
-        EXECUTE FUNCTION trg_log_observation_revision_fn();
+        EXECUTE FUNCTION trg_log_audit_log_fn();
         """
     )
 
 
 def downgrade() -> None:
-    op.execute("DROP TRIGGER IF EXISTS trg_log_observation_revision ON observations;")
-    op.execute("DROP FUNCTION IF EXISTS trg_log_observation_revision_fn();")
-    op.execute("DROP INDEX IF EXISTS idx_observations_chart_covering;")
-    with op.batch_alter_table("observations", schema=None) as batch_op:
-        batch_op.drop_constraint("uq_obs_indicator_date_status", type_="unique")
+    op.execute("DROP TRIGGER IF EXISTS trg_log_audit_log ON indicator_values;")
+    op.execute("DROP FUNCTION IF EXISTS trg_log_audit_log_fn();")
+    op.execute("DROP INDEX IF EXISTS idx_indicator_values_chart_covering;")
+    with op.batch_alter_table("indicator_values", schema=None) as batch_op:
+        batch_op.drop_constraint("uq_value_indicator_date_status", type_="unique")

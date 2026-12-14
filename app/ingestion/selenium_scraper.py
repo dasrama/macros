@@ -15,8 +15,8 @@ from app.config.config import settings
 from app.config.logging import logger
 from app.ingestion.selenium_driver import create_chrome_driver
 from app.models import Indicator
-from app.schemas import IngestionJobCreate, ObservationCreate, RawFileCreate
-from app.services import CatalogService, IngestionService, ObservationService
+from app.schemas import DownloadedFileCreate, ScraperJobCreate, ValueCreate
+from app.services import ChartService, IndicatorService, ScraperService
 from app.storage import storage_service
 from app.utils import calculate_file_hash, parse_flexible_date
 
@@ -268,11 +268,11 @@ class RbiStatisticsScraper:
             # Ingest into Database if session provided
             db_stats = {"inserted": 0, "revised": 0, "skipped": 0}
             if db:
-                indicator = CatalogService.get_indicator_by_code(db, "CPI_COMBINED_GENERAL")
+                indicator = IndicatorService.get_indicator_by_code(db, "CPI_COMBINED_GENERAL")
                 if indicator:
-                    raw_file = IngestionService.create_raw_file(
+                    raw_file = ScraperService.create_downloaded_file(
                         db,
-                        RawFileCreate(
+                        DownloadedFileCreate(
                             source_id=indicator.source_id,
                             indicator_id=indicator.id,
                             source_url=xlsx_url or self.BULLETIN_URL,
@@ -289,7 +289,7 @@ class RbiStatisticsScraper:
                         ),
                     )
                     obs_batch = [
-                        ObservationCreate(
+                        ValueCreate(
                             indicator_id=indicator.id,
                             raw_file_id=raw_file.id,
                             observation_date=rec["date"],
@@ -300,7 +300,7 @@ class RbiStatisticsScraper:
                         )
                         for rec in parsed_records
                     ]
-                    stats = ObservationService.bulk_upsert_observations(
+                    stats = ChartService.bulk_upsert_values(
                         db, obs_batch, revision_reason="RBI Bulletin CPI ingestion"
                     )
                     db_stats["inserted"] = stats["inserted"]
@@ -555,11 +555,11 @@ class RbiStatisticsScraper:
 
             db_stats = {"inserted": 0, "revised": 0, "skipped": 0}
             if db and usd_rates:
-                indicator = CatalogService.get_indicator_by_code(db, "USD_INR_REF_RATE")
+                indicator = IndicatorService.get_indicator_by_code(db, "USD_INR_REF_RATE")
                 if indicator:
-                    raw_file = IngestionService.create_raw_file(
+                    raw_file = ScraperService.create_downloaded_file(
                         db,
-                        RawFileCreate(
+                        DownloadedFileCreate(
                             source_id=indicator.source_id,
                             indicator_id=indicator.id,
                             source_url=self.REF_RATE_URL,
@@ -576,7 +576,7 @@ class RbiStatisticsScraper:
                         ),
                     )
                     obs_batch = [
-                        ObservationCreate(
+                        ValueCreate(
                             indicator_id=indicator.id,
                             raw_file_id=raw_file.id,
                             observation_date=r["date"],
@@ -585,7 +585,7 @@ class RbiStatisticsScraper:
                         )
                         for r in usd_rates
                     ]
-                    stats = ObservationService.bulk_upsert_observations(
+                    stats = ChartService.bulk_upsert_values(
                         db, obs_batch, revision_reason="RBI Reference Rate scraping"
                     )
                     db_stats["inserted"] = stats["inserted"]
@@ -679,11 +679,11 @@ class RbiStatisticsScraper:
 
             db_stats = {"inserted": 0, "revised": 0, "skipped": 0}
             if db and records:
-                indicator = CatalogService.get_indicator_by_code(db, "UPI_MONTHLY_VOLUME")
+                indicator = IndicatorService.get_indicator_by_code(db, "UPI_MONTHLY_VOLUME")
                 if indicator:
-                    raw_file = IngestionService.create_raw_file(
+                    raw_file = ScraperService.create_downloaded_file(
                         db,
-                        RawFileCreate(
+                        DownloadedFileCreate(
                             source_id=indicator.source_id,
                             indicator_id=indicator.id,
                             source_url=self.PAYMENT_DATA_URL,
@@ -700,7 +700,7 @@ class RbiStatisticsScraper:
                         ),
                     )
                     obs_batch = [
-                        ObservationCreate(
+                        ValueCreate(
                             indicator_id=indicator.id,
                             raw_file_id=raw_file.id,
                             observation_date=rec["date"],
@@ -709,7 +709,7 @@ class RbiStatisticsScraper:
                         )
                         for rec in records
                     ]
-                    stats = ObservationService.bulk_upsert_observations(
+                    stats = ChartService.bulk_upsert_values(
                         db, obs_batch, revision_reason="RBI Payment settlement ingestion"
                     )
                     db_stats["inserted"] = stats["inserted"]
@@ -738,9 +738,9 @@ class RbiStatisticsScraper:
         logger.info("Triggering comprehensive RBI Statistics collection via Selenium")
         job = None
         if db:
-            job = IngestionService.create_job(
+            job = ScraperService.create_job(
                 db,
-                IngestionJobCreate(
+                ScraperJobCreate(
                     job_type="SELENIUM_STATISTICS",
                     status="RUNNING",
                     log_summary="Collecting data through RBI Statistics using Selenium automation",
@@ -762,7 +762,7 @@ class RbiStatisticsScraper:
             total_updated = sum(r.get("db_stats", {}).get("revised", 0) for r in results.values())
             total_skipped = sum(r.get("db_stats", {}).get("skipped", 0) for r in results.values())
 
-            IngestionService.finish_job(
+            ScraperService.finish_job(
                 db,
                 job_id=job.id,
                 status=summary_status,

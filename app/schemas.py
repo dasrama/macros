@@ -9,11 +9,6 @@ T = TypeVar("T")
 # Common / Pagination Schemas
 # ---------------------------------------------------------------------------
 
-class MessageResponse(BaseModel):
-    message: str
-    detail: Optional[str] = None
-
-
 class HealthCheckResponse(BaseModel):
     status: str = "ok"
     database_status: str = "connected"
@@ -52,7 +47,7 @@ class PaginatedResponse(BaseModel, Generic[T]):
 
 
 # ---------------------------------------------------------------------------
-# Categories Schemas
+# Category Schemas
 # ---------------------------------------------------------------------------
 
 class CategoryBase(BaseModel):
@@ -82,10 +77,10 @@ class CategoryResponse(CategoryBase):
 
 
 # ---------------------------------------------------------------------------
-# Data Sources Schemas
+# Source Schemas
 # ---------------------------------------------------------------------------
 
-class DataSourceBase(BaseModel):
+class SourceBase(BaseModel):
     name: str = Field(..., max_length=100)
     code: str = Field(..., max_length=50)
     base_url: str = Field(..., max_length=500)
@@ -94,11 +89,11 @@ class DataSourceBase(BaseModel):
     is_active: bool = True
 
 
-class DataSourceCreate(DataSourceBase):
+class SourceCreate(SourceBase):
     pass
 
 
-class DataSourceUpdate(BaseModel):
+class SourceUpdate(BaseModel):
     name: Optional[str] = Field(None, max_length=100)
     code: Optional[str] = Field(None, max_length=50)
     base_url: Optional[str] = Field(None, max_length=500)
@@ -107,7 +102,7 @@ class DataSourceUpdate(BaseModel):
     is_active: Optional[bool] = None
 
 
-class DataSourceResponse(DataSourceBase):
+class SourceResponse(SourceBase):
     id: int
     created_at: datetime
     updated_at: datetime
@@ -116,7 +111,7 @@ class DataSourceResponse(DataSourceBase):
 
 
 # ---------------------------------------------------------------------------
-# Indicators Schemas
+# Indicator Schemas
 # ---------------------------------------------------------------------------
 
 class IndicatorBase(BaseModel):
@@ -160,14 +155,14 @@ class IndicatorResponse(IndicatorBase):
 
 class IndicatorDetailResponse(IndicatorResponse):
     category: Optional[CategoryResponse] = None
-    source: Optional[DataSourceResponse] = None
+    source: Optional[SourceResponse] = None
 
 
 # ---------------------------------------------------------------------------
-# Observations & Time Series Schemas (FR-11, FR-16)
+# Chart & Value Schemas
 # ---------------------------------------------------------------------------
 
-class ObservationBase(BaseModel):
+class ValueBase(BaseModel):
     indicator_id: int
     raw_file_id: Optional[int] = None
     observation_date: date
@@ -181,11 +176,11 @@ class ObservationBase(BaseModel):
     metadata_json: Optional[Dict[str, Any]] = None
 
 
-class ObservationCreate(ObservationBase):
+class ValueCreate(ValueBase):
     pass
 
 
-class ObservationResponse(ObservationBase):
+class ValueResponse(ValueBase):
     id: int
     created_at: datetime
     updated_at: datetime
@@ -193,7 +188,7 @@ class ObservationResponse(ObservationBase):
     model_config = ConfigDict(from_attributes=True)
 
 
-class TimeSeriesPoint(BaseModel):
+class ChartPoint(BaseModel):
     date: date
     value: float
     yoy_change: Optional[float] = None
@@ -203,29 +198,22 @@ class TimeSeriesPoint(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
-class ChartSeriesResponse(BaseModel):
+class ChartResponse(BaseModel):
     indicator_id: int
     indicator_code: str
     indicator_name: str
     units: str
     frequency: str
-    data_points: List[TimeSeriesPoint]
+    data_points: List[ChartPoint]
     latest_date: Optional[date] = None
     latest_value: Optional[float] = None
 
 
-class ObservationFilterParams(BaseModel):
-    start_date: Optional[date] = None
-    end_date: Optional[date] = None
-    status: Optional[str] = "ACTIVE"
-    sort_order: str = Field(default="asc", pattern="^(asc|desc)$")
-
-
 # ---------------------------------------------------------------------------
-# Raw Files & Ingestion Schemas (FR-5, FR-7)
+# Scraper Job & Downloaded File Schemas
 # ---------------------------------------------------------------------------
 
-class RawFileBase(BaseModel):
+class DownloadedFileBase(BaseModel):
     source_id: Optional[int] = None
     indicator_id: Optional[int] = None
     source_url: str = Field(..., max_length=1000)
@@ -239,11 +227,11 @@ class RawFileBase(BaseModel):
     metadata_json: Optional[Dict[str, Any]] = None
 
 
-class RawFileCreate(RawFileBase):
+class DownloadedFileCreate(DownloadedFileBase):
     pass
 
 
-class RawFileResponse(RawFileBase):
+class DownloadedFileResponse(DownloadedFileBase):
     id: int
     download_timestamp: datetime
     created_at: datetime
@@ -252,7 +240,7 @@ class RawFileResponse(RawFileBase):
     model_config = ConfigDict(from_attributes=True)
 
 
-class IngestionJobBase(BaseModel):
+class ScraperJobBase(BaseModel):
     indicator_id: Optional[int] = None
     raw_file_id: Optional[int] = None
     job_type: str = Field(default="SCHEDULED", max_length=50)
@@ -266,23 +254,11 @@ class IngestionJobBase(BaseModel):
     metadata_json: Optional[Dict[str, Any]] = None
 
 
-class IngestionJobCreate(IngestionJobBase):
+class ScraperJobCreate(ScraperJobBase):
     pass
 
 
-class IngestionJobUpdate(BaseModel):
-    status: Optional[str] = None
-    completed_at: Optional[datetime] = None
-    records_extracted: Optional[int] = None
-    records_inserted: Optional[int] = None
-    records_updated: Optional[int] = None
-    records_skipped: Optional[int] = None
-    error_message: Optional[str] = None
-    log_summary: Optional[str] = None
-    metadata_json: Optional[Dict[str, Any]] = None
-
-
-class IngestionJobResponse(IngestionJobBase):
+class ScraperJobResponse(ScraperJobBase):
     id: int
     started_at: datetime
     completed_at: Optional[datetime] = None
@@ -293,10 +269,10 @@ class IngestionJobResponse(IngestionJobBase):
 
 
 # ---------------------------------------------------------------------------
-# Data Revision Schemas (FR-13)
+# Audit Log Schemas
 # ---------------------------------------------------------------------------
 
-class DataRevisionBase(BaseModel):
+class AuditLogBase(BaseModel):
     indicator_id: int
     observation_id: Optional[int] = None
     raw_file_id: Optional[int] = None
@@ -309,11 +285,7 @@ class DataRevisionBase(BaseModel):
     metadata_json: Optional[Dict[str, Any]] = None
 
 
-class DataRevisionCreate(DataRevisionBase):
-    pass
-
-
-class DataRevisionResponse(DataRevisionBase):
+class AuditLogResponse(AuditLogBase):
     id: int
     revision_timestamp: datetime
     created_at: datetime

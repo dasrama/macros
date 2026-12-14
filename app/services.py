@@ -5,53 +5,53 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session, joinedload
 
 from app.models import (
-    DataSource,
-    DataRevision,
+    AuditLog,
+    Category,
+    DownloadedFile,
     Indicator,
-    IndicatorCategory,
-    IngestionJob,
-    Observation,
-    RawFile,
+    IndicatorValue,
+    ScraperJob,
+    Source,
 )
 from app.schemas import (
     CategoryCreate,
     CategoryUpdate,
-    ChartSeriesResponse,
-    DataSourceCreate,
-    DataSourceUpdate,
+    ChartPoint,
+    ChartResponse,
+    DownloadedFileCreate,
     IndicatorCreate,
     IndicatorUpdate,
-    IngestionJobCreate,
-    ObservationCreate,
-    RawFileCreate,
-    TimeSeriesPoint,
+    ScraperJobCreate,
+    SourceCreate,
+    SourceUpdate,
+    ValueCreate,
 )
 
 
 # ===========================================================================
-# 1. Catalog Service (Categories, Data Sources, Indicators)
+# 1. Indicator Service (Categories, Sources, Indicators)
 # ===========================================================================
 
-class CatalogService:
+class IndicatorService:
     # --- Categories ---
     @staticmethod
-    def get_category_by_id(db: Session, category_id: int) -> Optional[IndicatorCategory]:
-        return db.get(IndicatorCategory, category_id)
+    def get_category_by_id(db: Session, category_id: int) -> Optional[Category]:
+        return db.get(Category, category_id)
 
     @staticmethod
-    def get_category_by_slug(db: Session, slug: str) -> Optional[IndicatorCategory]:
-        stmt = select(IndicatorCategory).where(IndicatorCategory.slug == slug)
+    def get_category_by_slug(db: Session, slug: str) -> Optional[Category]:
+        stmt = select(Category).where(Category.slug == slug)
         return db.execute(stmt).scalar_one_or_none()
 
     @staticmethod
     def list_categories(
         db: Session, skip: int = 0, limit: int = 50
-    ) -> Tuple[List[IndicatorCategory], int]:
-        total_stmt = select(func.count(IndicatorCategory.id))
+    ) -> Tuple[List[Category], int]:
+        total_stmt = select(func.count(Category.id))
         total = db.execute(total_stmt).scalar() or 0
         stmt = (
-            select(IndicatorCategory)
-            .order_by(IndicatorCategory.display_order.asc(), IndicatorCategory.name.asc())
+            select(Category)
+            .order_by(Category.display_order.asc(), Category.name.asc())
             .offset(skip)
             .limit(limit)
         )
@@ -59,8 +59,8 @@ class CatalogService:
         return items, total
 
     @staticmethod
-    def create_category(db: Session, obj_in: CategoryCreate) -> IndicatorCategory:
-        category = IndicatorCategory(
+    def create_category(db: Session, obj_in: CategoryCreate) -> Category:
+        category = Category(
             name=obj_in.name,
             slug=obj_in.slug,
             description=obj_in.description,
@@ -73,8 +73,8 @@ class CatalogService:
 
     @staticmethod
     def update_category(
-        db: Session, db_obj: IndicatorCategory, obj_in: CategoryUpdate
-    ) -> IndicatorCategory:
+        db: Session, db_obj: Category, obj_in: CategoryUpdate
+    ) -> Category:
         update_data = obj_in.model_dump(exclude_unset=True)
         for field, value in update_data.items():
             setattr(db_obj, field, value)
@@ -82,39 +82,39 @@ class CatalogService:
         db.refresh(db_obj)
         return db_obj
 
-    # --- Data Sources ---
+    # --- Sources ---
     @staticmethod
-    def get_source_by_id(db: Session, source_id: int) -> Optional[DataSource]:
-        return db.get(DataSource, source_id)
+    def get_source_by_id(db: Session, source_id: int) -> Optional[Source]:
+        return db.get(Source, source_id)
 
     @staticmethod
-    def get_source_by_code(db: Session, code: str) -> Optional[DataSource]:
-        stmt = select(DataSource).where(DataSource.code == code)
+    def get_source_by_code(db: Session, code: str) -> Optional[Source]:
+        stmt = select(Source).where(Source.code == code)
         return db.execute(stmt).scalar_one_or_none()
 
     @staticmethod
     def list_sources(
         db: Session, is_active: Optional[bool] = None, skip: int = 0, limit: int = 50
-    ) -> Tuple[List[DataSource], int]:
+    ) -> Tuple[List[Source], int]:
         filters = []
         if is_active is not None:
-            filters.append(DataSource.is_active == is_active)
+            filters.append(Source.is_active == is_active)
 
-        total_stmt = select(func.count(DataSource.id))
+        total_stmt = select(func.count(Source.id))
         if filters:
             total_stmt = total_stmt.where(*filters)
         total = db.execute(total_stmt).scalar() or 0
 
-        stmt = select(DataSource)
+        stmt = select(Source)
         if filters:
             stmt = stmt.where(*filters)
-        stmt = stmt.order_by(DataSource.name.asc()).offset(skip).limit(limit)
+        stmt = stmt.order_by(Source.name.asc()).offset(skip).limit(limit)
         items = list(db.execute(stmt).scalars().all())
         return items, total
 
     @staticmethod
-    def create_source(db: Session, obj_in: DataSourceCreate) -> DataSource:
-        source = DataSource(
+    def create_source(db: Session, obj_in: SourceCreate) -> Source:
+        source = Source(
             name=obj_in.name,
             code=obj_in.code,
             base_url=obj_in.base_url,
@@ -129,8 +129,8 @@ class CatalogService:
 
     @staticmethod
     def update_source(
-        db: Session, db_obj: DataSource, obj_in: DataSourceUpdate
-    ) -> DataSource:
+        db: Session, db_obj: Source, obj_in: SourceUpdate
+    ) -> Source:
         update_data = obj_in.model_dump(exclude_unset=True)
         for field, value in update_data.items():
             setattr(db_obj, field, value)
@@ -223,12 +223,12 @@ class CatalogService:
 
 
 # ===========================================================================
-# 2. Observation & Time Series Service (FR-11, FR-13, FR-16)
+# 2. Chart & Value Service
 # ===========================================================================
 
-class ObservationService:
+class ChartService:
     @staticmethod
-    def get_for_indicator(
+    def get_values(
         db: Session,
         indicator_id: int,
         start_date: Optional[date] = None,
@@ -237,25 +237,25 @@ class ObservationService:
         sort_order: str = "asc",
         skip: int = 0,
         limit: int = 50,
-    ) -> Tuple[List[Observation], int]:
-        filters = [Observation.indicator_id == indicator_id]
+    ) -> Tuple[List[IndicatorValue], int]:
+        filters = [IndicatorValue.indicator_id == indicator_id]
         if status:
-            filters.append(Observation.status == status)
+            filters.append(IndicatorValue.status == status)
         if start_date:
-            filters.append(Observation.observation_date >= start_date)
+            filters.append(IndicatorValue.observation_date >= start_date)
         if end_date:
-            filters.append(Observation.observation_date <= end_date)
+            filters.append(IndicatorValue.observation_date <= end_date)
 
-        total_stmt = select(func.count(Observation.id)).where(*filters)
+        total_stmt = select(func.count(IndicatorValue.id)).where(*filters)
         total = db.execute(total_stmt).scalar() or 0
 
         order_col = (
-            Observation.observation_date.asc()
+            IndicatorValue.observation_date.asc()
             if sort_order == "asc"
-            else Observation.observation_date.desc()
+            else IndicatorValue.observation_date.desc()
         )
         stmt = (
-            select(Observation)
+            select(IndicatorValue)
             .where(*filters)
             .order_by(order_col)
             .offset(skip)
@@ -265,40 +265,40 @@ class ObservationService:
         return items, total
 
     @staticmethod
-    def get_chart_series(
+    def get_chart(
         db: Session,
         indicator_id: int,
         start_date: Optional[date] = None,
         end_date: Optional[date] = None,
-    ) -> Optional[ChartSeriesResponse]:
+    ) -> Optional[ChartResponse]:
         indicator = db.get(Indicator, indicator_id)
         if not indicator:
             return None
 
         filters = [
-            Observation.indicator_id == indicator_id,
-            Observation.status == "ACTIVE",
+            IndicatorValue.indicator_id == indicator_id,
+            IndicatorValue.status == "ACTIVE",
         ]
         if start_date:
-            filters.append(Observation.observation_date >= start_date)
+            filters.append(IndicatorValue.observation_date >= start_date)
         if end_date:
-            filters.append(Observation.observation_date <= end_date)
+            filters.append(IndicatorValue.observation_date <= end_date)
 
-        stmt = select(Observation).where(*filters).order_by(Observation.observation_date.asc())
-        observations = list(db.execute(stmt).scalars().all())
+        stmt = select(IndicatorValue).where(*filters).order_by(IndicatorValue.observation_date.asc())
+        values = list(db.execute(stmt).scalars().all())
 
         data_points = [
-            TimeSeriesPoint(
-                date=obs.observation_date,
-                value=obs.value,
-                yoy_change=obs.yoy_change,
-                is_provisional=obs.is_provisional,
-                is_revised=obs.is_revised,
+            ChartPoint(
+                date=val.observation_date,
+                value=val.value,
+                yoy_change=val.yoy_change,
+                is_provisional=val.is_provisional,
+                is_revised=val.is_revised,
             )
-            for obs in observations
+            for val in values
         ]
 
-        return ChartSeriesResponse(
+        return ChartResponse(
             indicator_id=indicator.id,
             indicator_code=indicator.code,
             indicator_name=indicator.name,
@@ -310,19 +310,16 @@ class ObservationService:
         )
 
     @staticmethod
-    def bulk_upsert_observations(
+    def bulk_upsert_values(
         db: Session,
-        records: List[ObservationCreate],
+        records: List[ValueCreate],
         revision_reason: Optional[str] = None,
     ) -> Dict[str, int]:
         """
-        High-performance Neon PostgreSQL bulk upsert for time-series observations.
-        
+        High-performance Neon PostgreSQL bulk upsert for indicator values.
+
         Uses PostgreSQL ON CONFLICT (indicator_id, observation_date, status) DO UPDATE
-        with automatic DataRevision tracking.
-            
-        Returns:
-            Dict[str, int] with counts: {'extracted': N, 'inserted': X, 'revised': Y, 'skipped': Z}
+        with automatic AuditLog tracking.
         """
         if not records:
             return {"extracted": 0, "inserted": 0, "revised": 0, "skipped": 0}
@@ -332,7 +329,6 @@ class ObservationService:
         revised_count = 0
         skipped_count = 0
 
-        # Deduplicate records by (indicator_id, observation_date, status) within the batch
         records_by_key = {}
         for r in records:
             status = getattr(r, "status", "ACTIVE")
@@ -340,32 +336,36 @@ class ObservationService:
         deduped_records = list(records_by_key.values())
 
         indicator_ids = {r.indicator_id for r in deduped_records}
-
         dates = [r.observation_date for r in deduped_records]
-        existing_obs = db.execute(
-            select(Observation.indicator_id, Observation.observation_date, Observation.value, Observation.id)
-            .where(
-                Observation.indicator_id.in_(indicator_ids),
-                Observation.observation_date.in_(dates),
-                Observation.status == "ACTIVE",
+
+        existing_rows = db.execute(
+            select(
+                IndicatorValue.indicator_id,
+                IndicatorValue.observation_date,
+                IndicatorValue.value,
+                IndicatorValue.id,
+            ).where(
+                IndicatorValue.indicator_id.in_(indicator_ids),
+                IndicatorValue.observation_date.in_(dates),
+                IndicatorValue.status == "ACTIVE",
             )
         ).all()
-        existing_lookup = {(r[0], r[1]): (r[2], r[3]) for r in existing_obs}
+        existing_lookup = {(r[0], r[1]): (r[2], r[3]) for r in existing_rows}
 
-        revisions_to_create = []
+        audit_logs_to_create = []
         values_to_upsert = []
 
         for r in deduped_records:
             key = (r.indicator_id, r.observation_date)
             if key in existing_lookup:
-                prev_val, obs_id = existing_lookup[key]
+                prev_val, val_id = existing_lookup[key]
                 if abs(prev_val - r.value) > 1e-6:
                     diff = r.value - prev_val
                     pct_change = (diff / prev_val * 100.0) if prev_val != 0 else None
-                    revisions_to_create.append(
-                        DataRevision(
+                    audit_logs_to_create.append(
+                        AuditLog(
                             indicator_id=r.indicator_id,
-                            observation_id=obs_id,
+                            observation_id=val_id,
                             raw_file_id=r.raw_file_id,
                             observation_date=r.observation_date,
                             previous_value=prev_val,
@@ -396,18 +396,18 @@ class ObservationService:
             })
 
         if values_to_upsert:
-            stmt = pg_insert(Observation).values(values_to_upsert)
+            stmt = pg_insert(IndicatorValue).values(values_to_upsert)
             stmt = stmt.on_conflict_do_update(
-                constraint="uq_obs_indicator_date_status",
+                constraint="uq_value_indicator_date_status",
                 set_={
                     "value": stmt.excluded.value,
                     "raw_file_id": stmt.excluded.raw_file_id,
                     "units": stmt.excluded.units,
                     "is_provisional": stmt.excluded.is_provisional,
-                    "is_revised": (Observation.value != stmt.excluded.value) | Observation.is_revised,
+                    "is_revised": (IndicatorValue.value != stmt.excluded.value) | IndicatorValue.is_revised,
                     "revision_number": case(
-                        (Observation.value != stmt.excluded.value, Observation.revision_number + 1),
-                        else_=Observation.revision_number,
+                        (IndicatorValue.value != stmt.excluded.value, IndicatorValue.revision_number + 1),
+                        else_=IndicatorValue.revision_number,
                     ),
                     "yoy_change": stmt.excluded.yoy_change,
                     "metadata_json": stmt.excluded.metadata_json,
@@ -416,24 +416,23 @@ class ObservationService:
             )
             db.execute(stmt)
 
-        if revisions_to_create:
-            db.add_all(revisions_to_create)
+        if audit_logs_to_create:
+            db.add_all(audit_logs_to_create)
 
         db.flush()
 
-        # Update latest values for affected indicators
         for ind_id in indicator_ids:
-            latest_obs = db.execute(
-                select(Observation)
-                .where(Observation.indicator_id == ind_id, Observation.status == "ACTIVE")
-                .order_by(Observation.observation_date.desc())
+            latest_val = db.execute(
+                select(IndicatorValue)
+                .where(IndicatorValue.indicator_id == ind_id, IndicatorValue.status == "ACTIVE")
+                .order_by(IndicatorValue.observation_date.desc())
                 .limit(1)
             ).scalar_one_or_none()
-            if latest_obs:
+            if latest_val:
                 indicator = db.get(Indicator, ind_id)
                 if indicator:
-                    indicator.latest_observation_date = latest_obs.observation_date
-                    indicator.latest_value = latest_obs.value
+                    indicator.latest_observation_date = latest_val.observation_date
+                    indicator.latest_value = latest_val.value
 
         db.commit()
 
@@ -444,19 +443,18 @@ class ObservationService:
             "skipped": skipped_count,
         }
 
-    # Integrated revision history query (replaces separate revision_service)
     @staticmethod
-    def list_revisions(
+    def list_audit_logs(
         db: Session, indicator_id: int, skip: int = 0, limit: int = 50
-    ) -> Tuple[List[DataRevision], int]:
-        filters = [DataRevision.indicator_id == indicator_id]
-        total_stmt = select(func.count(DataRevision.id)).where(*filters)
+    ) -> Tuple[List[AuditLog], int]:
+        filters = [AuditLog.indicator_id == indicator_id]
+        total_stmt = select(func.count(AuditLog.id)).where(*filters)
         total = db.execute(total_stmt).scalar() or 0
 
         stmt = (
-            select(DataRevision)
+            select(AuditLog)
             .where(*filters)
-            .order_by(DataRevision.revision_timestamp.desc())
+            .order_by(AuditLog.revision_timestamp.desc())
             .offset(skip)
             .limit(limit)
         )
@@ -465,18 +463,13 @@ class ObservationService:
 
 
 # ===========================================================================
-# 3. Ingestion & Raw Files Service (FR-5, FR-6, FR-7)
+# 3. Scraper Service (Jobs & Downloaded Files)
 # ===========================================================================
 
-class IngestionService:
+class ScraperService:
     @staticmethod
-    def get_raw_file_by_hash(db: Session, file_hash: str) -> Optional[RawFile]:
-        stmt = select(RawFile).where(RawFile.file_hash == file_hash)
-        return db.execute(stmt).scalar_one_or_none()
-
-    @staticmethod
-    def create_raw_file(db: Session, obj_in: RawFileCreate) -> RawFile:
-        raw_file = RawFile(
+    def create_downloaded_file(db: Session, obj_in: DownloadedFileCreate) -> DownloadedFile:
+        downloaded_file = DownloadedFile(
             source_id=obj_in.source_id,
             indicator_id=obj_in.indicator_id,
             source_url=obj_in.source_url,
@@ -489,35 +482,35 @@ class IngestionService:
             error_message=obj_in.error_message,
             metadata_json=obj_in.metadata_json,
         )
-        db.add(raw_file)
+        db.add(downloaded_file)
         db.commit()
-        db.refresh(raw_file)
-        return raw_file
+        db.refresh(downloaded_file)
+        return downloaded_file
 
     @staticmethod
-    def list_raw_files(
+    def list_downloaded_files(
         db: Session, indicator_id: Optional[int] = None, skip: int = 0, limit: int = 50
-    ) -> Tuple[List[RawFile], int]:
+    ) -> Tuple[List[DownloadedFile], int]:
         filters = []
         if indicator_id is not None:
-            filters.append(RawFile.indicator_id == indicator_id)
+            filters.append(DownloadedFile.indicator_id == indicator_id)
 
-        total_stmt = select(func.count(RawFile.id))
+        total_stmt = select(func.count(DownloadedFile.id))
         if filters:
             total_stmt = total_stmt.where(*filters)
         total = db.execute(total_stmt).scalar() or 0
 
-        stmt = select(RawFile)
+        stmt = select(DownloadedFile)
         if filters:
             stmt = stmt.where(*filters)
-        stmt = stmt.order_by(RawFile.download_timestamp.desc()).offset(skip).limit(limit)
+        stmt = stmt.order_by(DownloadedFile.download_timestamp.desc()).offset(skip).limit(limit)
 
         items = list(db.execute(stmt).scalars().all())
         return items, total
 
     @staticmethod
-    def create_job(db: Session, obj_in: IngestionJobCreate) -> IngestionJob:
-        job = IngestionJob(
+    def create_job(db: Session, obj_in: ScraperJobCreate) -> ScraperJob:
+        job = ScraperJob(
             indicator_id=obj_in.indicator_id,
             raw_file_id=obj_in.raw_file_id,
             job_type=obj_in.job_type,
@@ -546,8 +539,8 @@ class IngestionService:
         records_skipped: int = 0,
         error_message: Optional[str] = None,
         log_summary: Optional[str] = None,
-    ) -> Optional[IngestionJob]:
-        job = db.get(IngestionJob, job_id)
+    ) -> Optional[ScraperJob]:
+        job = db.get(ScraperJob, job_id)
         if not job:
             return None
 
@@ -571,29 +564,29 @@ class IngestionService:
         status: Optional[str] = None,
         skip: int = 0,
         limit: int = 50,
-    ) -> Tuple[List[IngestionJob], int]:
+    ) -> Tuple[List[ScraperJob], int]:
         filters = []
         if indicator_id is not None:
-            filters.append(IngestionJob.indicator_id == indicator_id)
+            filters.append(ScraperJob.indicator_id == indicator_id)
         if status is not None:
-            filters.append(IngestionJob.status == status)
+            filters.append(ScraperJob.status == status)
 
-        total_stmt = select(func.count(IngestionJob.id))
+        total_stmt = select(func.count(ScraperJob.id))
         if filters:
             total_stmt = total_stmt.where(*filters)
         total = db.execute(total_stmt).scalar() or 0
 
-        stmt = select(IngestionJob)
+        stmt = select(ScraperJob)
         if filters:
             stmt = stmt.where(*filters)
-        stmt = stmt.order_by(IngestionJob.started_at.desc()).offset(skip).limit(limit)
+        stmt = stmt.order_by(ScraperJob.started_at.desc()).offset(skip).limit(limit)
 
         items = list(db.execute(stmt).scalars().all())
         return items, total
 
 
 __all__ = [
-    "CatalogService",
-    "ObservationService",
-    "IngestionService",
+    "IndicatorService",
+    "ChartService",
+    "ScraperService",
 ]
