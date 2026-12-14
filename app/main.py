@@ -3,12 +3,12 @@ from fastapi import Depends, FastAPI, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 from sqlalchemy.orm import Session
+from app.config.config import settings
+from app.config.database import get_db
+from app.config.logging import logger
 from app.routes.charts import router as chartsRouter
-from app.routes.deps import get_db
 from app.routes.indicators import router as indicatorsRouter
 from app.routes.scraper import router as scraperRouter
-from app.config.config import settings
-from app.config.logging import logger
 from app.schemas import HealthCheckResponse
 
 

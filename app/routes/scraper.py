@@ -1,17 +1,16 @@
 from typing import Any, Dict, Optional
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response, status
 from sqlalchemy.orm import Session
-from app.routes.deps import get_db, get_pagination
+from app.config.database import get_db
 from app.config.logging import logger
-from app.ingestion.selenium_scraper import RbiStatisticsScraper
 from app.schemas import (
     DownloadedFileResponse,
     PaginatedResponse,
     PaginationParams,
-    ScraperJobCreate,
     ScraperJobResponse,
 )
-from app.services import IndicatorService, ScraperService
+from app.services import ScraperService
+from app.utils import execute_scraper, get_pagination
 
 router = APIRouter()
 
@@ -57,49 +56,6 @@ def list_downloaded_files(
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc))
 
 
-def _run_scraper_task(indicator: str, job_id: int) -> None:
-    """Background worker task executed by FastAPI BackgroundTasks."""
-    from app.config.database import SessionLocal
-
-    db = SessionLocal()
-    try:
-        scraper = RbiStatisticsScraper()
-        if indicator == "cpi":
-            res = scraper.collect_cpi_inflation(db)
-        elif indicator == "forex":
-            res = scraper.collect_forex_reference_rates(db)
-        elif indicator == "payments":
-            res = scraper.collect_payment_systems(db)
-        else:
-            res = scraper.collect_all(db)
-
-        job_status = "COMPLETED" if res.get("status") in ("SUCCESS", "COMPLETED") else "FAILED"
-        records_extracted = res.get("records_extracted", 0)
-        db_stats = res.get("db_stats", {})
-        ScraperService.finish_job(
-            db,
-            job_id=job_id,
-            status=job_status,
-            records_extracted=records_extracted,
-            records_inserted=db_stats.get("inserted", 0),
-            records_updated=db_stats.get("revised", 0),
-            records_skipped=db_stats.get("skipped", 0),
-            error_message=res.get("error"),
-            log_summary=f"Asynchronous scraper execution completed: {res.get('status')}",
-        )
-    except Exception as exc:
-        logger.exception(f"Background scraper job {job_id} encountered an exception: {exc}")
-        ScraperService.finish_job(
-            db,
-            job_id=job_id,
-            status="FAILED",
-            error_message=str(exc),
-            log_summary="Background job failed with unhandled exception",
-        )
-    finally:
-        db.close()
-
-
 @router.post("/run", status_code=status.HTTP_200_OK)
 def run_scraper(
     response: Response,
@@ -115,45 +71,7 @@ def run_scraper(
     If background=True, queues execution and returns HTTP 202 Accepted with job ID immediately.
     """
     try:
-        indicator_code_map = {
-            "cpi": "CPI_COMBINED_GENERAL",
-            "forex": "USD_INR_REF_RATE",
-            "payments": "UPI_MONTHLY_VOLUME",
-        }
-        indicator_id = None
-        if indicator in indicator_code_map:
-            target_ind = IndicatorService.get_indicator_by_code(db, indicator_code_map[indicator])
-            if target_ind:
-                indicator_id = target_ind.id
-
-        if background:
-            job = ScraperService.create_job(
-                db,
-                ScraperJobCreate(
-                    indicator_id=indicator_id,
-                    job_type=f"SELENIUM_{indicator.upper()}",
-                    status="RUNNING",
-                    log_summary=f"Queued background Selenium scrape for {indicator}",
-                ),
-            )
-            background_tasks.add_task(_run_scraper_task, indicator, job.id)
-            response.status_code = status.HTTP_202_ACCEPTED
-            return {
-                "status": "ACCEPTED",
-                "job_id": job.id,
-                "indicator": indicator,
-                "message": f"Background scraping task queued successfully for {indicator}.",
-            }
-
-        scraper = RbiStatisticsScraper()
-        if indicator == "cpi":
-            return scraper.collect_cpi_inflation(db)
-        elif indicator == "forex":
-            return scraper.collect_forex_reference_rates(db)
-        elif indicator == "payments":
-            return scraper.collect_payment_systems(db)
-        else:
-            return scraper.collect_all(db)
+        return execute_scraper(response, background_tasks, indicator, background, db)
     except HTTPException:
         raise
     except Exception as exc:

@@ -1,8 +1,9 @@
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
-from app.routes.deps import get_db, get_pagination
+from app.config.database import get_db
 from app.config.logging import logger
+from app.utils import get_pagination
 from app.schemas import (
     CategoryCreate,
     CategoryResponse,

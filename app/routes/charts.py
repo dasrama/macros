@@ -1,11 +1,9 @@
 from datetime import date
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import select
 from sqlalchemy.orm import Session
-from app.routes.deps import get_db, get_pagination
+from app.config.database import get_db
 from app.config.logging import logger
-from app.models import IndicatorValue
 from app.schemas import (
     AuditLogResponse,
     ChartResponse,
@@ -15,6 +13,7 @@ from app.schemas import (
     ValueResponse,
 )
 from app.services import ChartService, IndicatorService
+from app.utils import get_pagination, upsert_and_fetch_value
 
 router = APIRouter()
 
@@ -87,20 +86,7 @@ def create_or_update_value(
 ):
     """Insert or update an indicator value. Logs an audit entry if value changed."""
     try:
-        if value_in.indicator_id != indicator_id:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Mismatched indicator_id in URL ({indicator_id}) and body ({value_in.indicator_id})",
-            )
-        ChartService.bulk_upsert_values(db, [value_in], revision_reason=revision_reason)
-        val = db.execute(
-            select(IndicatorValue).where(
-                IndicatorValue.indicator_id == value_in.indicator_id,
-                IndicatorValue.observation_date == value_in.observation_date,
-                IndicatorValue.status == "ACTIVE",
-            )
-        ).scalar_one()
-        return val
+        return upsert_and_fetch_value(db, indicator_id, value_in, revision_reason)
     except HTTPException:
         raise
     except Exception as exc:
