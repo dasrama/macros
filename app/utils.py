@@ -4,12 +4,10 @@ from pathlib import Path
 from typing import Any, Dict, Optional, Union
 import dateutil.parser
 from fastapi import BackgroundTasks, HTTPException, Query, Response, status
-from sqlalchemy import select
-from sqlalchemy.orm import Session
+from psycopg import Connection
 
-from app.config.database import SessionLocal
+from app.config.database import get_connection
 from app.config.logging import logger
-from app.models import IndicatorValue
 from app.schemas import PaginationParams, ScraperJobCreate, ValueCreate
 from app.services import ChartService, IndicatorService, ScraperService
 
@@ -57,12 +55,12 @@ def parse_flexible_date(date_input: Union[str, date, datetime]) -> date:
 # --- Route Helpers ---
 
 def upsert_and_fetch_value(
-    db: Session,
+    db: Connection,
     indicator_id: int,
     value_in: ValueCreate,
     revision_reason: Optional[str] = None,
-) -> IndicatorValue:
-    """Validate indicator_id, upsert value, and return the persisted IndicatorValue."""
+) -> Dict[str, Any]:
+    """Validate indicator_id, upsert value, and return the persisted indicator_values row."""
     if value_in.indicator_id != indicator_id:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -70,55 +68,53 @@ def upsert_and_fetch_value(
         )
     ChartService.bulk_upsert_values(db, [value_in], revision_reason=revision_reason)
     return db.execute(
-        select(IndicatorValue).where(
-            IndicatorValue.indicator_id == value_in.indicator_id,
-            IndicatorValue.observation_date == value_in.observation_date,
-            IndicatorValue.status == "ACTIVE",
-        )
-    ).scalar_one()
+        """
+        SELECT * FROM indicator_values
+        WHERE indicator_id = %s AND observation_date = %s AND status = 'ACTIVE'
+        """,
+        (value_in.indicator_id, value_in.observation_date),
+    ).fetchone()
 
 
 def run_scraper_task(indicator: str, job_id: int) -> None:
     """Background worker task executed by FastAPI BackgroundTasks."""
     from app.ingestion.selenium_scraper import RbiStatisticsScraper
 
-    db = SessionLocal()
-    try:
-        scraper = RbiStatisticsScraper()
-        if indicator == "cpi":
-            res = scraper.collect_cpi_inflation(db)
-        elif indicator == "forex":
-            res = scraper.collect_forex_reference_rates(db)
-        elif indicator == "payments":
-            res = scraper.collect_payment_systems(db)
-        else:
-            res = scraper.collect_all(db)
+    with get_connection() as db:
+        try:
+            scraper = RbiStatisticsScraper()
+            if indicator == "cpi":
+                res = scraper.collect_cpi_inflation(db)
+            elif indicator == "forex":
+                res = scraper.collect_forex_reference_rates(db)
+            elif indicator == "payments":
+                res = scraper.collect_payment_systems(db)
+            else:
+                res = scraper.collect_all(db)
 
-        job_status = "COMPLETED" if res.get("status") in ("SUCCESS", "COMPLETED") else "FAILED"
-        records_extracted = res.get("records_extracted", 0)
-        db_stats = res.get("db_stats", {})
-        ScraperService.finish_job(
-            db,
-            job_id=job_id,
-            status=job_status,
-            records_extracted=records_extracted,
-            records_inserted=db_stats.get("inserted", 0),
-            records_updated=db_stats.get("revised", 0),
-            records_skipped=db_stats.get("skipped", 0),
-            error_message=res.get("error"),
-            log_summary=f"Asynchronous scraper execution completed: {res.get('status')}",
-        )
-    except Exception as exc:
-        logger.exception(f"Background scraper job {job_id} encountered an exception: {exc}")
-        ScraperService.finish_job(
-            db,
-            job_id=job_id,
-            status="FAILED",
-            error_message=str(exc),
-            log_summary="Background job failed with unhandled exception",
-        )
-    finally:
-        db.close()
+            job_status = "COMPLETED" if res.get("status") in ("SUCCESS", "COMPLETED") else "FAILED"
+            records_extracted = res.get("records_extracted", 0)
+            db_stats = res.get("db_stats", {})
+            ScraperService.finish_job(
+                db,
+                job_id=job_id,
+                status=job_status,
+                records_extracted=records_extracted,
+                records_inserted=db_stats.get("inserted", 0),
+                records_updated=db_stats.get("revised", 0),
+                records_skipped=db_stats.get("skipped", 0),
+                error_message=res.get("error"),
+                log_summary=f"Asynchronous scraper execution completed: {res.get('status')}",
+            )
+        except Exception as exc:
+            logger.exception(f"Background scraper job {job_id} encountered an exception: {exc}")
+            ScraperService.finish_job(
+                db,
+                job_id=job_id,
+                status="FAILED",
+                error_message=str(exc),
+                log_summary="Background job failed with unhandled exception",
+            )
 
 
 def execute_scraper(
@@ -126,7 +122,7 @@ def execute_scraper(
     background_tasks: BackgroundTasks,
     indicator: str,
     background: bool,
-    db: Session,
+    db: Connection,
 ) -> Dict[str, Any]:
     """Dispatch Selenium scraper synchronously or queue it as a background task."""
     indicator_code_map = {
@@ -138,7 +134,7 @@ def execute_scraper(
     if indicator in indicator_code_map:
         target_ind = IndicatorService.get_indicator_by_code(db, indicator_code_map[indicator])
         if target_ind:
-            indicator_id = target_ind.id
+            indicator_id = target_ind["id"]
 
     if background:
         job = ScraperService.create_job(
@@ -150,11 +146,11 @@ def execute_scraper(
                 log_summary=f"Queued background Selenium scrape for {indicator}",
             ),
         )
-        background_tasks.add_task(run_scraper_task, indicator, job.id)
+        background_tasks.add_task(run_scraper_task, indicator, job["id"])
         response.status_code = status.HTTP_202_ACCEPTED
         return {
             "status": "ACCEPTED",
-            "job_id": job.id,
+            "job_id": job["id"],
             "indicator": indicator,
             "message": f"Background scraping task queued successfully for {indicator}.",
         }

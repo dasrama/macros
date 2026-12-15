@@ -1,8 +1,7 @@
 from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy import text
-from sqlalchemy.orm import Session
+from psycopg import Connection
 from app.config.config import settings
 from app.config.database import get_db
 from app.config.logging import logger
@@ -50,12 +49,12 @@ app.include_router(scraperRouter, prefix="/scraper", tags=["RBI Scraper"])
 
 
 @app.get("/health", response_model=HealthCheckResponse, tags=["Health"])
-def health_check(db: Session = Depends(get_db)) -> HealthCheckResponse:
+def health_check(db: Connection = Depends(get_db)) -> HealthCheckResponse:
     """Check API backend status and live database connectivity (FR-19)."""
     try:
         db_status = "connected"
         try:
-            db.execute(text("SELECT 1"))
+            db.execute("SELECT 1").fetchone()
         except Exception as db_exc:
             db_status = f"unhealthy: {db_exc}"
 

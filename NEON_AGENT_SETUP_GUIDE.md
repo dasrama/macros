@@ -83,16 +83,16 @@ Neon provides two connection strings per branch:
 1. **Pooled Connection (`-pooler` in hostname)** — Set as `DATABASE_URL` in `.env`:
    - Routes through **PgBouncer in Transaction Mode**.
    - Used by the FastAPI runtime (`app/config/database.py`).
-   - Requires `prepare_threshold=None` in `psycopg3` (`connect_args`) and `sslmode=require` to prevent prepared statement mismatches across pooled transactions.
+   - Requires `prepare_threshold=None` in `psycopg` and `sslmode=require` to prevent prepared statement mismatches across pooled transactions.
    ```env
-   DATABASE_URL="postgresql+psycopg://[user]:[password]@ep-[endpoint-id]-pooler.[region].aws.neon.tech/neondb?sslmode=require"
+   DATABASE_URL="postgresql://[user]:[password]@ep-[endpoint-id]-pooler.[region].aws.neon.tech/neondb?sslmode=require"
    ```
 
 2. **Direct Connection (no `-pooler` in hostname)** — Set as `DATABASE_DIRECT_URL` in `.env`:
    - Connects directly to the Postgres compute instance.
-   - Used by Alembic (`alembic/env.py`) for DDL schema migrations (`alembic upgrade head`).
+   - Used for DDL schema migrations and admin scripts.
    ```env
-   DATABASE_DIRECT_URL="postgresql+psycopg://[user]:[password]@ep-[endpoint-id].[region].aws.neon.tech/neondb?sslmode=require"
+   DATABASE_DIRECT_URL="postgresql://[user]:[password]@ep-[endpoint-id].[region].aws.neon.tech/neondb?sslmode=require"
    ```
 
 ### Useful Neon CLI Commands

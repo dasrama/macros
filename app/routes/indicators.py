@@ -1,6 +1,6 @@
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy.orm import Session
+from psycopg import Connection
 from app.config.database import get_db
 from app.config.logging import logger
 from app.utils import get_pagination
@@ -30,7 +30,7 @@ router = APIRouter()
 @router.get("/categories", response_model=PaginatedResponse[CategoryResponse], tags=["Categories"])
 def list_categories(
     pagination: PaginationParams = Depends(get_pagination),
-    db: Session = Depends(get_db),
+    db: Connection = Depends(get_db),
 ):
     """List indicator categories with pagination."""
     try:
@@ -44,7 +44,7 @@ def list_categories(
 
 
 @router.post("/categories", response_model=CategoryResponse, status_code=status.HTTP_201_CREATED, tags=["Categories"])
-def create_category(category_in: CategoryCreate, db: Session = Depends(get_db)):
+def create_category(category_in: CategoryCreate, db: Connection = Depends(get_db)):
     """Create a new indicator category."""
     try:
         if IndicatorService.get_category_by_slug(db, category_in.slug):
@@ -61,7 +61,7 @@ def create_category(category_in: CategoryCreate, db: Session = Depends(get_db)):
 
 
 @router.get("/categories/{category_id}", response_model=CategoryResponse, tags=["Categories"])
-def get_category(category_id: int, db: Session = Depends(get_db)):
+def get_category(category_id: int, db: Connection = Depends(get_db)):
     """Get category by ID."""
     try:
         category = IndicatorService.get_category_by_id(db, category_id)
@@ -76,7 +76,7 @@ def get_category(category_id: int, db: Session = Depends(get_db)):
 
 
 @router.put("/categories/{category_id}", response_model=CategoryResponse, tags=["Categories"])
-def update_category(category_id: int, category_in: CategoryUpdate, db: Session = Depends(get_db)):
+def update_category(category_id: int, category_in: CategoryUpdate, db: Connection = Depends(get_db)):
     """Update an existing category."""
     try:
         category = IndicatorService.get_category_by_id(db, category_id)
@@ -98,7 +98,7 @@ def update_category(category_id: int, category_in: CategoryUpdate, db: Session =
 def list_sources(
     is_active: Optional[bool] = Query(None, description="Filter active status"),
     pagination: PaginationParams = Depends(get_pagination),
-    db: Session = Depends(get_db),
+    db: Connection = Depends(get_db),
 ):
     """List registered official RBI data sources."""
     try:
@@ -114,7 +114,7 @@ def list_sources(
 
 
 @router.post("/sources", response_model=SourceResponse, status_code=status.HTTP_201_CREATED, tags=["Data Sources"])
-def create_source(source_in: SourceCreate, db: Session = Depends(get_db)):
+def create_source(source_in: SourceCreate, db: Connection = Depends(get_db)):
     """Register a new official RBI data source."""
     try:
         if IndicatorService.get_source_by_code(db, source_in.code):
@@ -131,7 +131,7 @@ def create_source(source_in: SourceCreate, db: Session = Depends(get_db)):
 
 
 @router.get("/sources/{source_id}", response_model=SourceResponse, tags=["Data Sources"])
-def get_source(source_id: int, db: Session = Depends(get_db)):
+def get_source(source_id: int, db: Connection = Depends(get_db)):
     """Get data source by ID."""
     try:
         source = IndicatorService.get_source_by_id(db, source_id)
@@ -146,7 +146,7 @@ def get_source(source_id: int, db: Session = Depends(get_db)):
 
 
 @router.put("/sources/{source_id}", response_model=SourceResponse, tags=["Data Sources"])
-def update_source(source_id: int, source_in: SourceUpdate, db: Session = Depends(get_db)):
+def update_source(source_id: int, source_in: SourceUpdate, db: Connection = Depends(get_db)):
     """Update data source details."""
     try:
         source = IndicatorService.get_source_by_id(db, source_id)
@@ -170,7 +170,7 @@ def list_indicators(
     is_active: Optional[bool] = Query(None, description="Filter active status"),
     search: Optional[str] = Query(None, description="Search indicator name or code"),
     pagination: PaginationParams = Depends(get_pagination),
-    db: Session = Depends(get_db),
+    db: Connection = Depends(get_db),
 ):
     """List indicators with filtering, search, and pagination (FR-15, FR-20)."""
     try:
@@ -191,7 +191,7 @@ def list_indicators(
 
 
 @router.post("", response_model=IndicatorResponse, status_code=status.HTTP_201_CREATED, tags=["Indicators"])
-def create_indicator(indicator_in: IndicatorCreate, db: Session = Depends(get_db)):
+def create_indicator(indicator_in: IndicatorCreate, db: Connection = Depends(get_db)):
     """Create a new economic indicator."""
     try:
         if IndicatorService.get_indicator_by_code(db, indicator_in.code):
@@ -208,7 +208,7 @@ def create_indicator(indicator_in: IndicatorCreate, db: Session = Depends(get_db
 
 
 @router.get("/{indicator_id}", response_model=IndicatorDetailResponse, tags=["Indicators"])
-def get_indicator(indicator_id: int, db: Session = Depends(get_db)):
+def get_indicator(indicator_id: int, db: Connection = Depends(get_db)):
     """Get indicator by ID including category and source details."""
     try:
         indicator = IndicatorService.get_indicator_with_details(db, indicator_id)
@@ -223,7 +223,7 @@ def get_indicator(indicator_id: int, db: Session = Depends(get_db)):
 
 
 @router.put("/{indicator_id}", response_model=IndicatorResponse, tags=["Indicators"])
-def update_indicator(indicator_id: int, indicator_in: IndicatorUpdate, db: Session = Depends(get_db)):
+def update_indicator(indicator_id: int, indicator_in: IndicatorUpdate, db: Connection = Depends(get_db)):
     """Update indicator details."""
     try:
         indicator = IndicatorService.get_indicator_by_id(db, indicator_id)

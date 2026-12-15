@@ -17,18 +17,17 @@ rbi-india-explained/
 │   │   └── scraper.py            # RBI Scraper runs, jobs & files (FR-5, FR-7)
 │   ├── config/
 │   │   ├── config.py             # Neon PostgreSQL & Object Storage configuration
-│   │   ├── database.py           # Neon PgBouncer pooler engine & SessionLocal setup
+│   │   ├── database.py           # Psycopg 3 connection helpers (dict_row & PgBouncer)
 │   │   └── logging.py            # Structured console logging
 │   ├── ingestion/
-│   │   ├── base.py               # Downloader & Parser abstract interfaces
-│   │   └── pipeline.py           # Ingestion pipeline with deduplication (FR-6)
-│   ├── models.py                 # Core SQLAlchemy models (all 7 tables)
+│   │   ├── selenium_driver.py    # Chrome WebDriver setup
+│   │   └── selenium_scraper.py   # RBI Statistics collector
 │   ├── schemas.py                # Pydantic v2 schemas with PaginatedResponse helper
-│   ├── services.py               # IndicatorService, ChartService, ScraperService
-│   ├── utils.py                  # SHA-256 hashing & date normalization
+│   ├── services.py               # IndicatorService, ChartService, ScraperService (Psycopg 3)
+│   ├── storage.py                # S3-compatible / local storage helper
+│   ├── utils.py                  # Route helpers, hashing & date utilities
 │   └── main.py                   # FastAPI app entrypoint with CORS & lifespan hooks
-├── alembic/                      # Database migrations (Neon PostgreSQL)
-│   └── versions/
+├── DATABASE_SCHEMA_NOTES.md      # PostgreSQL DDL reference for all 7 tables & trigger
 ├── scripts/
 │   └── seed_initial_data.py      # Idempotent seeder for categories, sources & MVP metrics
 ├── .env.example                  # Environment configuration template
@@ -63,8 +62,8 @@ pip install -r requirements.txt
 ### 2. Configure Neon PostgreSQL
 Set your Neon database credentials in `.env` (see [NEON_AGENT_SETUP_GUIDE.md](NEON_AGENT_SETUP_GUIDE.md) for CLI setup):
 ```env
-DATABASE_URL="postgresql+psycopg://[user]:[password]@ep-[endpoint-id]-pooler.[region].aws.neon.tech/neondb?sslmode=require"
-DATABASE_DIRECT_URL="postgresql+psycopg://[user]:[password]@ep-[endpoint-id].[region].aws.neon.tech/neondb?sslmode=require"
+DATABASE_URL="postgresql://[user]:[password]@ep-[endpoint-id]-pooler.[region].aws.neon.tech/neondb?sslmode=require"
+DATABASE_DIRECT_URL="postgresql://[user]:[password]@ep-[endpoint-id].[region].aws.neon.tech/neondb?sslmode=require"
 
 # Optional S3-compatible Object Storage:
 # S3_ENDPOINT_URL="https://[endpoint].neon.tech"
@@ -72,10 +71,8 @@ DATABASE_DIRECT_URL="postgresql+psycopg://[user]:[password]@ep-[endpoint-id].[re
 # S3_SECRET_ACCESS_KEY="your-secret-access-key"
 ```
 
-### 3. Run Alembic Migrations
-```bash
-alembic upgrade head
-```
+### 3. Apply Database Schema
+Run the PostgreSQL DDL in [DATABASE_SCHEMA_NOTES.md](DATABASE_SCHEMA_NOTES.md) against your Neon database using `psql` or your preferred migration tool.
 
 ### 4. Seed Initial Data
 ```bash

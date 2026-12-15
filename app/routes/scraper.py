@@ -1,6 +1,6 @@
 from typing import Any, Dict, Optional
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response, status
-from sqlalchemy.orm import Session
+from psycopg import Connection
 from app.config.database import get_db
 from app.config.logging import logger
 from app.schemas import (
@@ -22,7 +22,7 @@ def list_scraper_jobs(
         None, alias="status", description="Filter status (PENDING, RUNNING, COMPLETED, FAILED, SKIPPED)"
     ),
     pagination: PaginationParams = Depends(get_pagination),
-    db: Session = Depends(get_db),
+    db: Connection = Depends(get_db),
 ):
     """List scraper job runs with status and record counts."""
     try:
@@ -41,7 +41,7 @@ def list_scraper_jobs(
 def list_downloaded_files(
     indicator_id: Optional[int] = Query(None, description="Filter by indicator ID"),
     pagination: PaginationParams = Depends(get_pagination),
-    db: Session = Depends(get_db),
+    db: Connection = Depends(get_db),
 ):
     """List downloaded raw files with SHA-256 hashes and metadata."""
     try:
@@ -62,7 +62,7 @@ def run_scraper(
     background_tasks: BackgroundTasks,
     indicator: str = Query("all", pattern="^(all|cpi|forex|payments)$", description="Target indicator to collect"),
     background: bool = Query(False, description="Run scraper as an asynchronous background task"),
-    db: Session = Depends(get_db),
+    db: Connection = Depends(get_db),
 ) -> Dict[str, Any]:
     """
     Trigger Selenium automation to collect official statistical data from RBI Statistics

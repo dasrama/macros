@@ -1,7 +1,7 @@
 from datetime import date
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy.orm import Session
+from psycopg import Connection
 from app.config.database import get_db
 from app.config.logging import logger
 from app.schemas import (
@@ -23,7 +23,7 @@ def get_chart(
     indicator_id: int,
     start_date: Optional[date] = Query(None, description="Start date (YYYY-MM-DD)"),
     end_date: Optional[date] = Query(None, description="End date (YYYY-MM-DD)"),
-    db: Session = Depends(get_db),
+    db: Connection = Depends(get_db),
 ):
     """Get chart-ready JSON time series including dates, values, and YoY change."""
     try:
@@ -48,7 +48,7 @@ def list_values(
     status_filter: str = Query("ACTIVE", alias="status", description="Value status"),
     sort_order: str = Query("desc", pattern="^(asc|desc)$", description="Sort order by date"),
     pagination: PaginationParams = Depends(get_pagination),
-    db: Session = Depends(get_db),
+    db: Connection = Depends(get_db),
 ):
     """List indicator values with date filtering and pagination."""
     try:
@@ -82,7 +82,7 @@ def create_or_update_value(
     indicator_id: int,
     value_in: ValueCreate,
     revision_reason: Optional[str] = Query(None, description="Reason if revising prior value"),
-    db: Session = Depends(get_db),
+    db: Connection = Depends(get_db),
 ):
     """Insert or update an indicator value. Logs an audit entry if value changed."""
     try:
@@ -98,7 +98,7 @@ def create_or_update_value(
 def list_audit_logs(
     indicator_id: int,
     pagination: PaginationParams = Depends(get_pagination),
-    db: Session = Depends(get_db),
+    db: Connection = Depends(get_db),
 ):
     """Retrieve historical audit log trail for an indicator."""
     try:

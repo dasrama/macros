@@ -1,41 +1,33 @@
 from collections.abc import Generator
-from sqlalchemy import create_engine
-from sqlalchemy.orm import declarative_base, sessionmaker, Session
+from contextlib import contextmanager
+import psycopg
+from psycopg.rows import dict_row
 from app.config.config import settings
-from app.config.logging import logger
-
-engine_kwargs = {"echo": False}
-connect_args = {}
-
-if settings.sync_database_url.startswith("postgres"):
-    # Production Neon PostgreSQL connection pool settings (QueuePool)
-    engine_kwargs.update({
-        "pool_size": 10,
-        "max_overflow": 20,
-        "pool_pre_ping": True,
-        "pool_recycle": 300,  # Handle Neon compute auto-suspend / idle timeouts
-    })
-    # Neon PgBouncer (-pooler) transaction mode requires disabling prepared statements in psycopg3
-    connect_args["prepare_threshold"] = None
-    if "neon.tech" in settings.sync_database_url and "sslmode" not in settings.sync_database_url:
-        connect_args["sslmode"] = "require"
-
-engine = create_engine(
-    settings.sync_database_url,
-    connect_args=connect_args,
-    **engine_kwargs
-)
-
-SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
-
-Base = declarative_base()
 
 
-def get_db() -> Generator[Session, None, None]:
-    """Dependency that provides a database session and ensures cleanup."""
-    db = SessionLocal()
+def _open_connection() -> psycopg.Connection:
+    """Open a Psycopg 3 connection configured for Neon PgBouncer (-pooler)."""
+    return psycopg.connect(
+        settings.sync_database_url,
+        row_factory=dict_row,
+        prepare_threshold=None,
+    )
+
+
+def get_db() -> Generator[psycopg.Connection, None, None]:
+    """FastAPI dependency providing a Psycopg 3 connection with automatic cleanup."""
+    conn = _open_connection()
     try:
-        yield db
+        yield conn
     finally:
-        db.close()
+        conn.close()
 
+
+@contextmanager
+def get_connection() -> Generator[psycopg.Connection, None, None]:
+    """Context manager for background tasks and CLI scripts."""
+    conn = _open_connection()
+    try:
+        yield conn
+    finally:
+        conn.close()

@@ -9,8 +9,8 @@ class Settings(BaseSettings):
 
     # Neon PostgreSQL Configuration
     # 1. Pooled Connection (-pooler via PgBouncer) for runtime queries:
-    DATABASE_URL: str = "postgresql+psycopg://postgres:postgres@localhost:5432/neondb"
-    # 2. Direct Connection (standard hostname without -pooler) for Alembic DDL migrations:
+    DATABASE_URL: str = "postgresql://postgres:postgres@localhost:5432/neondb"
+    # 2. Direct Connection (standard hostname without -pooler):
     DATABASE_DIRECT_URL: str | None = None
 
     # Neon / S3-Compatible Object Storage Configuration (Optional - falls back to local data/ if unset)
@@ -37,21 +37,29 @@ class Settings(BaseSettings):
     @staticmethod
     def _normalize_db_url(url: str) -> str:
         if url.startswith("postgres://"):
-            return url.replace("postgres://", "postgresql+psycopg://", 1)
-        if url.startswith("postgresql://") and "+psycopg" not in url and "+asyncpg" not in url:
-            return url.replace("postgresql://", "postgresql+psycopg://", 1)
+            return url.replace("postgres://", "postgresql://", 1)
+        if url.startswith("postgresql+psycopg://"):
+            return url.replace("postgresql+psycopg://", "postgresql://", 1)
         return url
 
     @property
     def sync_database_url(self) -> str:
         """Standardized pooled database URL for FastAPI and runtime queries."""
-        return self._normalize_db_url(self.DATABASE_URL)
+        url = self._normalize_db_url(self.DATABASE_URL)
+        if "neon.tech" in url and "sslmode" not in url:
+            sep = "&" if "?" in url else "?"
+            url = f"{url}{sep}sslmode=require"
+        return url
 
     @property
     def direct_database_url(self) -> str:
-        """Standardized direct database URL (port 5432) for Alembic migrations."""
+        """Standardized direct database URL for non-pooled connections."""
         if self.DATABASE_DIRECT_URL:
-            return self._normalize_db_url(self.DATABASE_DIRECT_URL)
+            url = self._normalize_db_url(self.DATABASE_DIRECT_URL)
+            if "neon.tech" in url and "sslmode" not in url:
+                sep = "&" if "?" in url else "?"
+                url = f"{url}{sep}sslmode=require"
+            return url
         return self.sync_database_url
 
     def ensure_directories(self) -> None:

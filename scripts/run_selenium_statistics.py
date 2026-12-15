@@ -4,7 +4,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import argparse
-from app.config.database import SessionLocal
+from app.config.database import get_connection
 from app.ingestion.selenium_scraper import RbiStatisticsScraper
 
 def main():
@@ -24,7 +24,7 @@ def main():
     )
     args = parser.parse_args()
 
-    db = None if args.no_db else SessionLocal()
+    db = None if args.no_db else get_connection().__enter__()
     scraper = RbiStatisticsScraper()
 
     print(f"\nRunning Selenium Statistics Collection (Target: {args.indicator.upper()})...\n")

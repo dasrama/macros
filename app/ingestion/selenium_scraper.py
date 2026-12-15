@@ -9,12 +9,11 @@ from typing import Any, Dict, List, Optional, Iterable
 import httpx
 import openpyxl
 from selenium.webdriver.common.by import By
-from sqlalchemy.orm import Session
+from psycopg import Connection
 
 from app.config.config import settings
 from app.config.logging import logger
 from app.ingestion.selenium_driver import create_chrome_driver
-from app.models import Indicator
 from app.schemas import DownloadedFileCreate, ScraperJobCreate, ValueCreate
 from app.services import ChartService, IndicatorService, ScraperService
 from app.storage import storage_service
@@ -137,7 +136,7 @@ class RbiStatisticsScraper:
 
         return None
 
-    def collect_cpi_inflation(self, db: Optional[Session] = None) -> Dict[str, Any]:
+    def collect_cpi_inflation(self, db: Optional[Connection] = None) -> Dict[str, Any]:
         """
         Navigates to RBI Statistics -> Bulletin, finds the Consumer Price Index Combined
         publication, downloads the official XLSX file into data/raw/cpi-combined-general/,
@@ -273,8 +272,8 @@ class RbiStatisticsScraper:
                     raw_file = ScraperService.create_downloaded_file(
                         db,
                         DownloadedFileCreate(
-                            source_id=indicator.source_id,
-                            indicator_id=indicator.id,
+                            source_id=indicator["source_id"],
+                            indicator_id=indicator["id"],
                             source_url=xlsx_url or self.BULLETIN_URL,
                             file_path=str(raw_file_path),
                             file_name=raw_file_path.name,
@@ -290,8 +289,8 @@ class RbiStatisticsScraper:
                     )
                     obs_batch = [
                         ValueCreate(
-                            indicator_id=indicator.id,
-                            raw_file_id=raw_file.id,
+                            indicator_id=indicator["id"],
+                            raw_file_id=raw_file["id"],
                             observation_date=rec["date"],
                             value=rec["value"],
                             units="Index (2024=100)",
@@ -461,7 +460,7 @@ class RbiStatisticsScraper:
 
     # 2. Forex Reference Rates Statistics 
 
-    def collect_forex_reference_rates(self, db: Optional[Session] = None) -> Dict[str, Any]:
+    def collect_forex_reference_rates(self, db: Optional[Connection] = None) -> Dict[str, Any]:
         """
         Navigates to RBI Statistics -> Reference Rates (BS_DisplayReferenceRate.aspx),
         extracts the dynamic ASP.NET table rates for USD, EUR, GBP, JPY,
@@ -560,8 +559,8 @@ class RbiStatisticsScraper:
                     raw_file = ScraperService.create_downloaded_file(
                         db,
                         DownloadedFileCreate(
-                            source_id=indicator.source_id,
-                            indicator_id=indicator.id,
+                            source_id=indicator["source_id"],
+                            indicator_id=indicator["id"],
                             source_url=self.REF_RATE_URL,
                             file_path=str(raw_csv_path),
                             file_name=raw_csv_path.name,
@@ -577,8 +576,8 @@ class RbiStatisticsScraper:
                     )
                     obs_batch = [
                         ValueCreate(
-                            indicator_id=indicator.id,
-                            raw_file_id=raw_file.id,
+                            indicator_id=indicator["id"],
+                            raw_file_id=raw_file["id"],
                             observation_date=r["date"],
                             value=r["rate"],
                             units="INR per USD",
@@ -608,7 +607,7 @@ class RbiStatisticsScraper:
 
     # 3. Payment Systems Statistics 
 
-    def collect_payment_systems(self, db: Optional[Session] = None) -> Dict[str, Any]:
+    def collect_payment_systems(self, db: Optional[Connection] = None) -> Dict[str, Any]:
         """
         Navigates to RBI Statistics, downloads payment systems settlement data,
         stores raw file in data/raw/upi-monthly-volume/, and parses transaction figures.
@@ -684,8 +683,8 @@ class RbiStatisticsScraper:
                     raw_file = ScraperService.create_downloaded_file(
                         db,
                         DownloadedFileCreate(
-                            source_id=indicator.source_id,
-                            indicator_id=indicator.id,
+                            source_id=indicator["source_id"],
+                            indicator_id=indicator["id"],
                             source_url=self.PAYMENT_DATA_URL,
                             file_path=str(raw_file_path),
                             file_name=raw_file_path.name,
@@ -701,8 +700,8 @@ class RbiStatisticsScraper:
                     )
                     obs_batch = [
                         ValueCreate(
-                            indicator_id=indicator.id,
-                            raw_file_id=raw_file.id,
+                            indicator_id=indicator["id"],
+                            raw_file_id=raw_file["id"],
                             observation_date=rec["date"],
                             value=rec["total_volume_lakhs"],
                             units="Lakh Transactions",
@@ -733,7 +732,7 @@ class RbiStatisticsScraper:
 
     # Orchestrator (FR-3, FR-7)
 
-    def collect_all(self, db: Optional[Session] = None) -> Dict[str, Any]:
+    def collect_all(self, db: Optional[Connection] = None) -> Dict[str, Any]:
         """Run complete Selenium collection for all RBI Statistics modules."""
         logger.info("Triggering comprehensive RBI Statistics collection via Selenium")
         job = None
@@ -764,7 +763,7 @@ class RbiStatisticsScraper:
 
             ScraperService.finish_job(
                 db,
-                job_id=job.id,
+                job_id=job["id"],
                 status=summary_status,
                 records_extracted=total_extracted,
                 records_inserted=total_inserted,
