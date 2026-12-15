@@ -19,13 +19,23 @@ rbi-india-explained/
 │   │   ├── config.py             # Neon PostgreSQL & Object Storage configuration
 │   │   ├── database.py           # Psycopg 3 connection helpers (dict_row & PgBouncer)
 │   │   └── logging.py            # Structured console logging
-│   ├── ingestion/
+│   ├── scraper/
 │   │   ├── selenium_driver.py    # Chrome WebDriver setup
 │   │   └── selenium_scraper.py   # RBI Statistics collector
-│   ├── schemas.py                # Pydantic v2 schemas with PaginatedResponse helper
-│   ├── services.py               # IndicatorService, ChartService, ScraperService (Psycopg 3)
-│   ├── storage.py                # S3-compatible / local storage helper
-│   ├── utils.py                  # Route helpers, hashing & date utilities
+│   ├── schemas/
+│   │   ├── common.py             # Health & Pagination schemas
+│   │   ├── indicators.py         # Category, Source & Indicator schemas
+│   │   ├── charts.py             # Value, Chart & AuditLog schemas
+│   │   └── scraper.py            # DownloadedFile & ScraperJob schemas
+│   ├── services/
+│   │   ├── indicators.py         # IndicatorService (Psycopg 3)
+│   │   ├── charts.py             # ChartService (Psycopg 3)
+│   │   ├── scraper.py            # ScraperService (Psycopg 3)
+│   │   └── storage.py            # S3-compatible / local storage helper
+│   ├── utils/
+│   │   ├── common.py             # Pagination, hashing & date utilities
+│   │   ├── charts.py             # Value upsert route helper
+│   │   └── scraper.py            # Scraper dispatch & background task
 │   └── main.py                   # FastAPI app entrypoint with CORS & lifespan hooks
 ├── DATABASE_SCHEMA_NOTES.md      # PostgreSQL DDL reference for all 7 tables & trigger
 ├── scripts/

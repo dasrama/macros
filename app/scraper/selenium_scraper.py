@@ -13,11 +13,14 @@ from psycopg import Connection
 
 from app.config.config import settings
 from app.config.logging import logger
-from app.ingestion.selenium_driver import create_chrome_driver
-from app.schemas import DownloadedFileCreate, ScraperJobCreate, ValueCreate
-from app.services import ChartService, IndicatorService, ScraperService
-from app.storage import storage_service
-from app.utils import calculate_file_hash, parse_flexible_date
+from app.scraper.selenium_driver import create_chrome_driver
+from app.schemas.charts import ValueCreate
+from app.schemas.scraper import DownloadedFileCreate, ScraperJobCreate
+from app.services.charts import ChartService
+from app.services.indicators import IndicatorService
+from app.services.scraper import ScraperService
+from app.services.storage import storage_service
+from app.utils.common import calculate_file_hash, parse_flexible_date
 
 
 class RbiStatisticsScraper:

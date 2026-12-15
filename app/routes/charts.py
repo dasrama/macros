@@ -4,16 +4,17 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from psycopg import Connection
 from app.config.database import get_db
 from app.config.logging import logger
-from app.schemas import (
+from app.schemas.charts import (
     AuditLogResponse,
     ChartResponse,
-    PaginatedResponse,
-    PaginationParams,
     ValueCreate,
     ValueResponse,
 )
-from app.services import ChartService, IndicatorService
-from app.utils import get_pagination, upsert_and_fetch_value
+from app.schemas.common import PaginatedResponse, PaginationParams
+from app.services.charts import ChartService
+from app.services.indicators import IndicatorService
+from app.utils.charts import upsert_and_fetch_value
+from app.utils.common import get_pagination
 
 router = APIRouter()
 

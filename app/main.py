@@ -8,7 +8,7 @@ from app.config.logging import logger
 from app.routes.charts import router as chartsRouter
 from app.routes.indicators import router as indicatorsRouter
 from app.routes.scraper import router as scraperRouter
-from app.schemas import HealthCheckResponse
+from app.schemas.common import HealthCheckResponse
 
 
 @asynccontextmanager
@@ -72,3 +72,13 @@ def health_check(db: Connection = Depends(get_db)) -> HealthCheckResponse:
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=str(exc),
         )
+
+
+import os
+
+import psycopg
+
+with psycopg.connect(os.environ["DATABASE_URL"]) as conn:
+    with conn.cursor() as cur:
+        cur.execute("SELECT version()")
+        print(cur.fetchone()[0])

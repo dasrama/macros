@@ -5,7 +5,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import argparse
 from app.config.database import get_connection
-from app.ingestion.selenium_scraper import RbiStatisticsScraper
+from app.scraper.selenium_scraper import RbiStatisticsScraper
 
 def main():
     parser = argparse.ArgumentParser(

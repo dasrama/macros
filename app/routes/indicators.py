@@ -3,8 +3,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from psycopg import Connection
 from app.config.database import get_db
 from app.config.logging import logger
-from app.utils import get_pagination
-from app.schemas import (
+from app.schemas.common import PaginatedResponse, PaginationParams
+from app.schemas.indicators import (
     CategoryCreate,
     CategoryResponse,
     CategoryUpdate,
@@ -12,13 +12,12 @@ from app.schemas import (
     IndicatorDetailResponse,
     IndicatorResponse,
     IndicatorUpdate,
-    PaginatedResponse,
-    PaginationParams,
     SourceCreate,
     SourceResponse,
     SourceUpdate,
 )
-from app.services import IndicatorService
+from app.services.indicators import IndicatorService
+from app.utils.common import get_pagination
 
 router = APIRouter()
 

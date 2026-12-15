@@ -1,84 +1,17 @@
-import hashlib
-from datetime import date, datetime
-from pathlib import Path
-from typing import Any, Dict, Optional, Union
-import dateutil.parser
-from fastapi import BackgroundTasks, HTTPException, Query, Response, status
+from typing import Any, Dict
+from fastapi import BackgroundTasks, Response, status
 from psycopg import Connection
 
 from app.config.database import get_connection
 from app.config.logging import logger
-from app.schemas import PaginationParams, ScraperJobCreate, ValueCreate
-from app.services import ChartService, IndicatorService, ScraperService
-
-
-# --- Pagination Dependency ---
-
-def get_pagination(
-    page: int = Query(default=1, ge=1, description="Page number starting at 1"),
-    page_size: int = Query(default=50, ge=1, le=1000, description="Items per page"),
-) -> PaginationParams:
-    return PaginationParams(page=page, page_size=page_size)
-
-
-# --- Hashing Utilities ---
-
-def calculate_file_hash(file_path: Union[str, Path]) -> str:
-    """Calculate the SHA-256 hash of a file on disk."""
-    hasher = hashlib.sha256()
-    path = Path(file_path)
-    with path.open("rb") as f:
-        while chunk := f.read(65536):
-            hasher.update(chunk)
-    return hasher.hexdigest()
-
-
-# --- Date Utilities ---
-
-def parse_flexible_date(date_input: Union[str, date, datetime]) -> date:
-    """
-    Parse a date from diverse RBI date formats such as:
-    - '2026-09-01'
-    - 'September 2026' or 'Sep-26' or 'Sep-2026'
-    - '01-09-2026' or '01/09/2026'
-    """
-    if isinstance(date_input, date) and not isinstance(date_input, datetime):
-        return date_input
-    if isinstance(date_input, datetime):
-        return date_input.date()
-
-    date_str = str(date_input).strip()
-    parsed = dateutil.parser.parse(date_str, dayfirst=True)
-    return parsed.date()
-
-
-# --- Route Helpers ---
-
-def upsert_and_fetch_value(
-    db: Connection,
-    indicator_id: int,
-    value_in: ValueCreate,
-    revision_reason: Optional[str] = None,
-) -> Dict[str, Any]:
-    """Validate indicator_id, upsert value, and return the persisted indicator_values row."""
-    if value_in.indicator_id != indicator_id:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Mismatched indicator_id in URL ({indicator_id}) and body ({value_in.indicator_id})",
-        )
-    ChartService.bulk_upsert_values(db, [value_in], revision_reason=revision_reason)
-    return db.execute(
-        """
-        SELECT * FROM indicator_values
-        WHERE indicator_id = %s AND observation_date = %s AND status = 'ACTIVE'
-        """,
-        (value_in.indicator_id, value_in.observation_date),
-    ).fetchone()
+from app.schemas.scraper import ScraperJobCreate
+from app.services.indicators import IndicatorService
+from app.services.scraper import ScraperService
 
 
 def run_scraper_task(indicator: str, job_id: int) -> None:
     """Background worker task executed by FastAPI BackgroundTasks."""
-    from app.ingestion.selenium_scraper import RbiStatisticsScraper
+    from app.scraper.selenium_scraper import RbiStatisticsScraper
 
     with get_connection() as db:
         try:
@@ -125,6 +58,8 @@ def execute_scraper(
     db: Connection,
 ) -> Dict[str, Any]:
     """Dispatch Selenium scraper synchronously or queue it as a background task."""
+    from app.scraper.selenium_scraper import RbiStatisticsScraper
+
     indicator_code_map = {
         "cpi": "CPI_COMBINED_GENERAL",
         "forex": "USD_INR_REF_RATE",
@@ -154,8 +89,6 @@ def execute_scraper(
             "indicator": indicator,
             "message": f"Background scraping task queued successfully for {indicator}.",
         }
-
-    from app.ingestion.selenium_scraper import RbiStatisticsScraper
 
     scraper = RbiStatisticsScraper()
     if indicator == "cpi":

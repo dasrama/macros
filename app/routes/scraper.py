@@ -3,14 +3,14 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, R
 from psycopg import Connection
 from app.config.database import get_db
 from app.config.logging import logger
-from app.schemas import (
+from app.schemas.common import PaginatedResponse, PaginationParams
+from app.schemas.scraper import (
     DownloadedFileResponse,
-    PaginatedResponse,
-    PaginationParams,
     ScraperJobResponse,
 )
-from app.services import ScraperService
-from app.utils import execute_scraper, get_pagination
+from app.services.scraper import ScraperService
+from app.utils.common import get_pagination
+from app.utils.scraper import execute_scraper
 
 router = APIRouter()
 

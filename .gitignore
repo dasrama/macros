@@ -22,13 +22,9 @@ share/python-wheels/
 *.egg
 
 # Virtual environments
-.venv/
-env/
 venv/
-ENV/
-env.bak/
-venv.bak/
-
+env/
+.python-version
 # Environment variables & local db
 .env
 *.db
@@ -45,6 +41,8 @@ data/exports/
 *.swo
 .DS_Store
 
-.agents
+.agents/
 CODEBASE_HYGIENE_SKILL.md
 NEON_AGENT_SETUP_GUIDE.md
+DATABASE_SCHEMA_NOTES.md
+.neon
