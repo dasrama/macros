@@ -65,77 +65,77 @@ class RbiStatisticsScraper:
     
     # 1. CPI Inflation Statistics
 
-    def _discover_cpi_xlsx_url(self, driver) -> Optional[str]:
+    def _find_cpi_excel_url(self, driver) -> Optional[str]:
         """
         Locates the official CPI Table 19(c) Excel download URL from RBI Bulletin.
         Handles both current releases and navigates the archive tree if the current month
         has only published PDF tables so far.
         """
-        def find_in_rows() -> tuple[Optional[str], Optional[str]]:
-            """Returns (direct_xlsx_url, table_page_url) from current page rows."""
+        def find_links_in_table_rows() -> tuple[Optional[str], Optional[str]]:
+            """Returns (direct_excel_url, table_page_url) from current page rows."""
             xpath_expr = (
                 '//tr[contains(., "Consumer Price Index") and '
                 '(contains(., "Combined") or contains(., "19 (c)") or contains(., "19(c)"))]'
             )
-            rows = driver.find_elements(By.XPATH, xpath_expr)
-            if not rows:
-                rows = driver.find_elements(By.XPATH, '//tr[contains(., "Consumer Price Index")]')
+            matching_rows = driver.find_elements(By.XPATH, xpath_expr)
+            if not matching_rows:
+                matching_rows = driver.find_elements(By.XPATH, '//tr[contains(., "Consumer Price Index")]')
 
-            direct_xlsx = None
-            page_url = None
+            direct_excel_url = None
+            table_page_url = None
 
-            for row in rows:
-                for a in row.find_elements(By.TAG_NAME, "a"):
-                    href = a.get_attribute("href") or ""
+            for table_row in matching_rows:
+                for anchor in table_row.find_elements(By.TAG_NAME, "a"):
+                    href = anchor.get_attribute("href") or ""
                     href_lower = href.lower()
                     if ".xlsx" in href_lower or ".xls" in href_lower:
                         return href, None
-                    if "bs_viewbulletin.aspx?id=" in href_lower and not page_url:
-                        page_url = href
+                    if "bs_viewbulletin.aspx?id=" in href_lower and not table_page_url:
+                        table_page_url = href
 
-            return direct_xlsx, page_url
+            return direct_excel_url, table_page_url
 
         # 1. Try finding in the default active view
-        direct_url, page_url = find_in_rows()
-        if direct_url:
-            return direct_url
+        direct_excel_url, table_page_url = find_links_in_table_rows()
+        if direct_excel_url:
+            return direct_excel_url
 
         # 2. If no direct XLSX in current view (e.g. initial PDF-only release), check archive
-        now = datetime.now(timezone.utc)
+        current_utc = datetime.now(timezone.utc)
         archive_months: List[tuple[int, int]] = []
-        for m in range(now.month - 1, 0, -1):
-            archive_months.append((now.year, m))
-        for m in range(12, max(0, 12 - 3), -1):
-            archive_months.append((now.year - 1, m))
+        for month_num in range(current_utc.month - 1, 0, -1):
+            archive_months.append((current_utc.year, month_num))
+        for month_num in range(12, max(0, 12 - 3), -1):
+            archive_months.append((current_utc.year - 1, month_num))
 
-        for y, m in archive_months[:4]:
+        for archive_year, archive_month in archive_months[:4]:
             try:
-                logger.info(f"Checking RBI Bulletin archive for {y}-{m:02d} for published Excel tables...")
-                driver.execute_script('GetYearMonth(arguments[0], arguments[1]);', str(y), str(m))
+                logger.info(f"Checking RBI Bulletin archive for {archive_year}-{archive_month:02d} for published Excel tables...")
+                driver.execute_script('GetYearMonth(arguments[0], arguments[1]);', str(archive_year), str(archive_month))
                 time.sleep(2.0)
-                d_url, p_url = find_in_rows()
-                if d_url:
-                    logger.info(f"Located official CPI XLSX in {y}-{m:02d} bulletin: {d_url}")
-                    return d_url
-                if p_url and not page_url:
-                    page_url = p_url
-            except Exception as e:
-                logger.warning(f"Error checking archive {y}-{m:02d}: {e}")
+                found_excel_url, found_page_url = find_links_in_table_rows()
+                if found_excel_url:
+                    logger.info(f"Located official CPI XLSX in {archive_year}-{archive_month:02d} bulletin: {found_excel_url}")
+                    return found_excel_url
+                if found_page_url and not table_page_url:
+                    table_page_url = found_page_url
+            except Exception as archive_error:
+                logger.warning(f"Error checking archive {archive_year}-{archive_month:02d}: {archive_error}")
 
         # 3. If a table page URL was located, navigate to it and find the XLSX download link
-        if page_url:
+        if table_page_url:
             try:
-                logger.info(f"Navigating to CPI table page: {page_url}")
-                driver.get(page_url)
-                excel_elements = driver.find_elements(
+                logger.info(f"Navigating to CPI table page: {table_page_url}")
+                driver.get(table_page_url)
+                excel_links = driver.find_elements(
                     By.XPATH, '//a[contains(@href, ".xlsx") or contains(@href, ".XLSX") or contains(@href, ".xls")]'
                 )
-                if excel_elements:
-                    discovered = excel_elements[0].get_attribute("href")
-                    logger.info(f"Discovered official CPI XLSX on table page: {discovered}")
-                    return discovered
-            except Exception as e:
-                logger.warning(f"Error navigating table page {page_url}: {e}")
+                if excel_links:
+                    discovered_url = excel_links[0].get_attribute("href")
+                    logger.info(f"Discovered official CPI XLSX on table page: {discovered_url}")
+                    return discovered_url
+            except Exception as page_error:
+                logger.warning(f"Error navigating table page {table_page_url}: {page_error}")
 
         return None
 
@@ -147,49 +147,49 @@ class RbiStatisticsScraper:
         """
         today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
         indicator_slug = "cpi-combined-general"
-    
+
         raw_dir, processed_dir = self.prepare_directories(indicator_slug, today)
 
         logger.info(f"Starting Selenium collection for CPI Inflation into {raw_dir}")
-        xlsx_url = None
+        excel_url = None
 
         try:
             with create_chrome_driver(download_dir=raw_dir) as driver:
                 driver.get(self.BULLETIN_URL)
-                xlsx_url = self._discover_cpi_xlsx_url(driver)
+                excel_url = self._find_cpi_excel_url(driver)
 
             raw_file_path = raw_dir / f"cpi_combined_{today}.xlsx"
 
             # Strategy 1: Download from Selenium-discovered official URL
             download_success = False
-            if xlsx_url:
+            if excel_url:
                 try:
-                    logger.info(f"Downloading official CPI XLSX from discovered URL: {xlsx_url}")
-                    resp = httpx.get(xlsx_url, timeout=30.0, verify=False, follow_redirects=True)
-                    if resp.status_code == 200 and len(resp.content) > 1000:
-                        raw_file_path.write_bytes(resp.content)
+                    logger.info(f"Downloading official CPI XLSX from discovered URL: {excel_url}")
+                    response = httpx.get(excel_url, timeout=30.0, verify=False, follow_redirects=True)
+                    if response.status_code == 200 and len(response.content) > 1000:
+                        raw_file_path.write_bytes(response.content)
                         download_success = True
-                except Exception as dl_err:
-                    logger.warning(f"Failed to download from discovered URL {xlsx_url}: {dl_err}")
+                except Exception as download_error:
+                    logger.warning(f"Failed to download from discovered URL {excel_url}: {download_error}")
 
             # Strategy 2: Check if browser downloaded any xlsx into download_dir
             if not download_success:
-                downloaded = list(raw_dir.glob("*.xlsx")) + list(raw_dir.glob("*.xls"))
-                if downloaded and downloaded[0].stat().st_size > 1000:
-                    raw_file_path = downloaded[0]
+                downloaded_files = list(raw_dir.glob("*.xlsx")) + list(raw_dir.glob("*.xls"))
+                if downloaded_files and downloaded_files[0].stat().st_size > 1000:
+                    raw_file_path = downloaded_files[0]
                     download_success = True
 
             # Strategy 3: Use official reliable fallback publication URL
             if not download_success and self.CPI_FALLBACK_URL:
                 try:
                     logger.info(f"Attempting download via official RBI fallback publication URL: {self.CPI_FALLBACK_URL}")
-                    resp = httpx.get(self.CPI_FALLBACK_URL, timeout=30.0, verify=False, follow_redirects=True)
-                    if resp.status_code == 200 and len(resp.content) > 1000:
-                        raw_file_path.write_bytes(resp.content)
-                        xlsx_url = self.CPI_FALLBACK_URL
+                    response = httpx.get(self.CPI_FALLBACK_URL, timeout=30.0, verify=False, follow_redirects=True)
+                    if response.status_code == 200 and len(response.content) > 1000:
+                        raw_file_path.write_bytes(response.content)
+                        excel_url = self.CPI_FALLBACK_URL
                         download_success = True
-                except Exception as fb_err:
-                    logger.warning(f"Fallback download failed: {fb_err}")
+                except Exception as fallback_error:
+                    logger.warning(f"Fallback download failed: {fallback_error}")
 
             # Strategy 4: If offline or download blocked, use most recent cached raw file
             if not download_success:
@@ -210,10 +210,10 @@ class RbiStatisticsScraper:
             file_size = raw_file_path.stat().st_size
             logger.info(f"Stored raw CPI file: {raw_file_path} (size={file_size}B, hash={file_hash[:8]})")
 
-            # Parse Excel sheet
-            cpi_data = self._parse_cpi_full(raw_file_path)
-            parsed_records = cpi_data["headline"]
-            logger.info(f"Extracted {len(parsed_records)} headline CPI observation records")
+            # Parse Excel workbook
+            parsed_cpi_workbook = self._parse_cpi_workbook(raw_file_path)
+            headline_series = parsed_cpi_workbook["headline"]
+            logger.info(f"Extracted {len(headline_series)} headline CPI observation records")
 
             # Save headline processed CSV in data/processed/cpi-combined-general/
             processed_csv_path = processed_dir / "cpi_series.csv"
@@ -225,11 +225,11 @@ class RbiStatisticsScraper:
                     "yoy_change",
                     "is_provisional",
                 ],
-                rows=parsed_records,
+                rows=headline_series,
             )
 
             # Save detailed component division breakdown
-            if cpi_data.get("components"):
+            if parsed_cpi_workbook.get("components"):
                 components_csv_path = processed_dir / "cpi_components.csv"
                 self.write_csv(
                     path=components_csv_path,
@@ -241,21 +241,21 @@ class RbiStatisticsScraper:
                         "YoY Inflation",
                         "Provisional",
                     ],
-                    rows=cpi_data["components"],
+                    rows=parsed_cpi_workbook["components"],
                 )
 
             # Save full summary matrix table
-            if cpi_data.get("summary"):
+            if parsed_cpi_workbook.get("summary"):
                 summary_csv_path = processed_dir / "cpi_summary.csv"
-                summary_fieldnames = list(cpi_data["summary"][0].keys())
+                summary_fieldnames = list(parsed_cpi_workbook["summary"][0].keys())
                 self.write_csv(
                     path=summary_csv_path,
                     fieldnames=summary_fieldnames,
-                    rows=cpi_data["summary"],
+                    rows=parsed_cpi_workbook["summary"],
                 )
 
             # Upload raw file and processed series to storage service
-            storage_res = storage_service.upload_file(
+            storage_result = storage_service.upload_file(
                 raw_file_path,
                 destination_rel_path=f"{indicator_slug}/{today}/{raw_file_path.name}",
                 bucket_type="raw",
@@ -267,17 +267,17 @@ class RbiStatisticsScraper:
                     bucket_type="processed",
                 )
 
-            # Ingest into Database if session provided
-            db_stats = {"inserted": 0, "revised": 0, "skipped": 0}
+            # Ingest into Database if connection provided
+            database_summary = {"inserted": 0, "revised": 0, "skipped": 0}
             if db:
                 indicator = IndicatorService.get_indicator_by_code(db, "CPI_COMBINED_GENERAL")
                 if indicator:
-                    raw_file = ScraperService.create_downloaded_file(
+                    downloaded_file_record = ScraperService.create_downloaded_file(
                         db,
                         DownloadedFileCreate(
                             source_id=indicator["source_id"],
                             indicator_id=indicator["id"],
-                            source_url=xlsx_url or self.BULLETIN_URL,
+                            source_url=excel_url or self.BULLETIN_URL,
                             file_path=str(raw_file_path),
                             file_name=raw_file_path.name,
                             file_format="XLSX",
@@ -285,29 +285,29 @@ class RbiStatisticsScraper:
                             file_hash=file_hash,
                             status="PROCESSED",
                             metadata_json={
-                                "storage_type": storage_res["storage_type"],
-                                "storage_url": storage_res.get("url"),
+                                "storage_type": storage_result["storage_type"],
+                                "storage_url": storage_result.get("url"),
                             },
                         ),
                     )
-                    obs_batch = [
+                    cpi_value_records = [
                         ValueCreate(
                             indicator_id=indicator["id"],
-                            raw_file_id=raw_file["id"],
-                            observation_date=rec["date"],
-                            value=rec["value"],
-                            units="Index (2024=100)",
-                            yoy_change=rec.get("yoy_change"),
-                            is_provisional=rec.get("is_provisional", False),
+                            raw_file_id=downloaded_file_record["id"],
+                            observation_date=headline_point["date"],
+                            value=headline_point["value"],
+                            units=indicator.get("units") or "Index (2024=100)",
+                            yoy_change=headline_point.get("yoy_change"),
+                            is_provisional=headline_point.get("is_provisional", False),
                         )
-                        for rec in parsed_records
+                        for headline_point in headline_series
                     ]
-                    stats = ChartService.bulk_upsert_values(
-                        db, obs_batch, revision_reason="RBI Bulletin CPI ingestion"
+                    upsert_summary = ChartService.bulk_upsert_values(
+                        db, cpi_value_records, revision_reason="RBI Bulletin CPI ingestion"
                     )
-                    db_stats["inserted"] = stats["inserted"]
-                    db_stats["revised"] = stats["revised"]
-                    db_stats["skipped"] = stats["skipped"]
+                    database_summary["inserted"] = upsert_summary["inserted"]
+                    database_summary["revised"] = upsert_summary["revised"]
+                    database_summary["skipped"] = upsert_summary["skipped"]
 
             return {
                 "status": "SUCCESS",
@@ -315,149 +315,221 @@ class RbiStatisticsScraper:
                 "raw_file": str(raw_file_path),
                 "processed_file": str(processed_csv_path),
                 "file_hash": file_hash,
-                "records_extracted": len(parsed_records),
-                "db_stats": db_stats,
-                "latest_record": parsed_records[-1] if parsed_records else None,
+                "records_extracted": len(headline_series),
+                "db_stats": database_summary,
+                "latest_record": headline_series[-1] if headline_series else None,
             }
 
         except Exception as exc:
             logger.exception(f"Error during CPI inflation collection: {exc}")
             return {"status": "FAILED", "indicator": "CPI_COMBINED_GENERAL", "error": str(exc)}
 
-    def _parse_cpi_excel(self, file_path: Path) -> List[Dict[str, Any]]:
-        """Backwards-compatible wrapper returning headline General CPI records."""
-        return self._parse_cpi_full(file_path)["headline"]
+    @staticmethod
+    def _calculate_missing_yoy_inflation(
+        records: List[Dict[str, Any]],
+        date_key: str,
+        value_key: str,
+        yoy_key: str,
+    ) -> None:
+        """Compute YoY % change from prior-year month when missing from the Excel sheet."""
+        values_by_month = {
+            record[date_key]: record[value_key]
+            for record in records
+            if record.get(value_key) is not None
+        }
+        for record in records:
+            if record.get(yoy_key) is None and record.get(value_key) is not None:
+                prior_year_month = date(record[date_key].year - 1, record[date_key].month, 1)
+                prior_year_value = values_by_month.get(prior_year_month)
+                if prior_year_value:
+                    record[yoy_key] = round((record[value_key] - prior_year_value) / prior_year_value * 100.0, 2)
 
-    def _parse_cpi_full(self, file_path: Path) -> Dict[str, Any]:
+    def _parse_cpi_workbook(self, file_path: Path) -> Dict[str, Any]:
         """
-        Parses RBI Table 19(c) Excel file:
-        - Extracts headline All India General CPI time series with index values and YoY changes.
-        - Extracts all individual division components (Food & beverages, Core CPI, etc.).
+        Dynamically parses RBI Table 19(c) Excel file:
+        - Discovers header rows and Division/Weight/FY Avg/Index/Inflation columns dynamically.
+        - Extracts sorted headline All India General CPI time series with YoY fallback.
+        - Extracts all individual division components with YoY fallback.
         - Prepares a tabular summary matrix matching RBI Bulletin layout.
         """
-        wb = openpyxl.load_workbook(file_path, data_only=True)
-        ws = wb.active
-        rows = list(ws.iter_rows(values_only=True))
+        workbook = openpyxl.load_workbook(file_path, data_only=True)
+        worksheet = workbook.active
+        sheet_rows = list(worksheet.iter_rows(values_only=True))
 
-        def parse_date_cell(cell_val: Any) -> tuple[Optional[date], bool]:
-            if isinstance(cell_val, (datetime, date)):
-                return date(cell_val.year, cell_val.month, 1), False
-            if isinstance(cell_val, str):
-                val = cell_val.strip()
-                is_prov = "(P)" in val or "(p)" in val or "provisional" in val.lower()
-                cleaned = re.sub(r"\s*\([Pp]\)\s*", "", val).strip()
-                m = re.match(r"^([A-Za-z]{3})[-/](\d{2,4})$", cleaned)
-                if m:
-                    mon_str, yr_str = m.groups()
-                    yr = int(yr_str)
-                    if yr < 100:
-                        yr += 2000
-                    mon = datetime.strptime(mon_str, "%b").month
-                    return date(yr, mon, 1), is_prov
+        def parse_month_header(cell_value: Any) -> tuple[Optional[date], bool]:
+            if isinstance(cell_value, (datetime, date)):
+                return date(cell_value.year, cell_value.month, 1), False
+            if isinstance(cell_value, str):
+                header_text = cell_value.strip()
+                is_provisional = "(P)" in header_text or "(p)" in header_text or "provisional" in header_text.lower()
+                cleaned_header = re.sub(r"\s*\([Pp]\)\s*", "", header_text).strip()
+                date_match = re.match(r"^([A-Za-z]{3})[-/](\d{2,4})$", cleaned_header)
+                if date_match:
+                    month_abbr, year_text = date_match.groups()
+                    year = int(year_text)
+                    if year < 100:
+                        year += 2000
+                    month = datetime.strptime(month_abbr, "%b").month
+                    return date(year, month, 1), is_provisional
             return None, False
 
-        row_header_top = rows[2] if len(rows) > 2 else []
-        row_header_dates = rows[3] if len(rows) > 3 else []
+        # 1. Dynamically locate top header row containing Index & Inflation sections
+        section_header_row_index = None
+        index_section_col = None
+        inflation_section_col = None
 
-        index_col_start = None
-        inflation_col_start = None
-        for col_idx, cell in enumerate(row_header_top):
-            c_str = str(cell or "").lower()
-            if "index" in c_str and index_col_start is None:
-                index_col_start = col_idx
-            elif "inflation" in c_str and inflation_col_start is None:
-                inflation_col_start = col_idx
+        for row_index, row in enumerate(sheet_rows[:15]):
+            row_cells = [str(cell or "").strip().lower() for cell in row]
+            found_index_col = next((i for i, text in enumerate(row_cells) if "index" in text), None)
+            found_inflation_col = next((i for i, text in enumerate(row_cells) if "inflation" in text), None)
+            if found_index_col is not None and found_inflation_col is not None and found_inflation_col > found_index_col:
+                section_header_row_index = row_index
+                index_section_col = found_index_col
+                inflation_section_col = found_inflation_col
+                break
 
-        index_dates: Dict[int, tuple[date, bool]] = {}
-        for col_idx in range(index_col_start or 3, inflation_col_start or 8):
-            if col_idx < len(row_header_dates):
-                d, is_prov = parse_date_cell(row_header_dates[col_idx])
-                if d:
-                    index_dates[col_idx] = (d, is_prov)
+        if section_header_row_index is None or index_section_col is None or inflation_section_col is None:
+            raise ValueError(f"Could not locate Index/Inflation header rows in CPI workbook: {file_path}")
+        if section_header_row_index + 1 >= len(sheet_rows):
+            raise ValueError(f"Missing date sub-header row in CPI workbook: {file_path}")
 
-        inflation_dates: Dict[int, tuple[date, bool]] = {}
-        for col_idx in range(inflation_col_start or 8, len(row_header_dates)):
-            d, is_prov = parse_date_cell(row_header_dates[col_idx])
-            if d:
-                inflation_dates[col_idx] = (d, is_prov)
+        section_header_row = sheet_rows[section_header_row_index]
+        date_header_row = sheet_rows[section_header_row_index + 1]
 
-        inflation_date_to_col = {d: c for c, (d, _) in inflation_dates.items()}
+        # 2. Dynamically locate Division, Weight, and optional FY Avg columns
+        division_column = 1
+        weight_column = 2
+        fy_average_column: Optional[int] = None
+        fy_average_header: Optional[str] = None
 
-        headline_records: List[Dict[str, Any]] = []
-        components_records: List[Dict[str, Any]] = []
-        summary_rows: List[Dict[str, Any]] = []
-        date_col_list = sorted(index_dates.items(), key=lambda x: x[1][0])
+        for col_index in range(min(index_section_col + 2, len(section_header_row))):
+            section_text = str(section_header_row[col_index] or "").strip().lower()
+            column_header_text = str(date_header_row[col_index] if col_index < len(date_header_row) else "" or "").strip()
+            column_header_lower = column_header_text.lower()
 
-        for row in rows[4:]:
-            label_cell = row[1] if len(row) > 1 else None
-            weight_cell = row[2] if len(row) > 2 else None
-            if not label_cell or not isinstance(label_cell, str):
+            if any(k in section_text for k in ("division", "group", "item", "category")) or any(
+                k in column_header_lower for k in ("division", "group", "item", "category")
+            ):
+                division_column = col_index
+            elif "weight" in section_text or "weight" in column_header_lower:
+                weight_column = col_index
+
+        for col_index in range(index_section_col, inflation_section_col):
+            if col_index < len(date_header_row):
+                column_header_text = str(date_header_row[col_index] or "").strip()
+                if "fy" in column_header_text.lower() and "avg" in column_header_text.lower():
+                    fy_average_column = col_index
+                    fy_average_header = column_header_text
+                    break
+
+        # 3. Map date columns for Index and YoY Inflation sections
+        index_columns_by_col: Dict[int, tuple[date, bool]] = {}
+        for col_index in range(index_section_col, inflation_section_col):
+            if col_index == fy_average_column or col_index >= len(date_header_row):
                 continue
-            label = label_cell.strip()
+            month_date, is_provisional = parse_month_header(date_header_row[col_index])
+            if month_date:
+                index_columns_by_col[col_index] = (month_date, is_provisional)
+
+        inflation_columns_by_col: Dict[int, tuple[date, bool]] = {}
+        for col_index in range(inflation_section_col, len(date_header_row)):
+            month_date, is_provisional = parse_month_header(date_header_row[col_index])
+            if month_date:
+                inflation_columns_by_col[col_index] = (month_date, is_provisional)
+
+        inflation_col_by_month = {
+            month_date: col_index
+            for col_index, (month_date, _) in inflation_columns_by_col.items()
+        }
+
+        headline_series: List[Dict[str, Any]] = []
+        component_records: List[Dict[str, Any]] = []
+        summary_table: List[Dict[str, Any]] = []
+        sorted_index_columns = sorted(index_columns_by_col.items(), key=lambda entry: entry[1][0])
+        headline_matched = False
+
+        # 4. Parse division rows
+        for row in sheet_rows[section_header_row_index + 2:]:
+            division_cell = row[division_column] if len(row) > division_column else None
+            weight_cell = row[weight_column] if len(row) > weight_column else None
+            if not division_cell or not isinstance(division_cell, str):
+                continue
+            division_name = division_cell.strip()
             if not isinstance(weight_cell, (int, float)):
                 continue
 
-            weight = float(weight_cell)
-            fy_avg = float(row[3]) if len(row) > 3 and isinstance(row[3], (int, float)) else None
-
-            summary_item: Dict[str, Any] = {
-                "Division": label,
-                "Weight": weight,
-                "FY 2025-26 Avg": fy_avg,
+            division_weight = float(weight_cell)
+            summary_row: Dict[str, Any] = {
+                "Division": division_name,
+                "Weight": division_weight,
             }
+            if fy_average_column is not None and fy_average_header:
+                fy_average_value = (
+                    row[fy_average_column]
+                    if len(row) > fy_average_column and isinstance(row[fy_average_column], (int, float))
+                    else None
+                )
+                summary_row[fy_average_header] = float(fy_average_value) if fy_average_value is not None else None
 
-            division_series = []
-            for col_idx, (obs_date, is_prov) in date_col_list:
-                val = float(row[col_idx]) if col_idx < len(row) and isinstance(row[col_idx], (int, float)) else None
-                inf_col = inflation_date_to_col.get(obs_date)
-                inf_val = float(row[inf_col]) if inf_col is not None and inf_col < len(row) and isinstance(row[inf_col], (int, float)) else None
+            division_monthly_records: List[Dict[str, Any]] = []
+            for col_index, (month_date, is_provisional) in sorted_index_columns:
+                index_value = (
+                    float(row[col_index])
+                    if col_index < len(row) and isinstance(row[col_index], (int, float))
+                    else None
+                )
+                inflation_col = inflation_col_by_month.get(month_date)
+                yoy_inflation = (
+                    float(row[inflation_col])
+                    if inflation_col is not None and inflation_col < len(row) and isinstance(row[inflation_col], (int, float))
+                    else None
+                )
 
-                date_label = obs_date.strftime("%b %Y") + (" (P)" if is_prov else "")
-                summary_item[f"Index {date_label}"] = val
-                if inf_val is not None:
-                    summary_item[f"YoY Inflation {date_label}"] = inf_val
+                date_label = month_date.strftime("%b %Y") + (" (P)" if is_provisional else "")
+                summary_row[f"Index {date_label}"] = index_value
+                if yoy_inflation is not None:
+                    summary_row[f"YoY Inflation {date_label}"] = yoy_inflation
 
-                rec = {
-                    "Division": label,
-                    "Weight": weight,
-                    "Date": obs_date,
-                    "Index Value": val,
-                    "YoY Inflation": inf_val,
-                    "Provisional": is_prov,
-                }
-                division_series.append(rec)
-                components_records.append(rec)
+                division_monthly_records.append({
+                    "Division": division_name,
+                    "Weight": division_weight,
+                    "Date": month_date,
+                    "Index Value": index_value,
+                    "YoY Inflation": yoy_inflation,
+                    "Provisional": is_provisional,
+                })
 
-            summary_rows.append(summary_item)
+            self._calculate_missing_yoy_inflation(division_monthly_records, "Date", "Index Value", "YoY Inflation")
+            component_records.extend(division_monthly_records)
+            summary_table.append(summary_row)
 
-            if "general" in label.lower() or "all india general" in label.lower():
-                for item in division_series:
+            normalized_division_name = re.sub(r"[^a-z0-9\s]", " ", division_name.lower()).strip()
+            normalized_division_name = re.sub(r"\s+", " ", normalized_division_name)
+            is_headline_division = (
+                normalized_division_name in {"all india general", "all india general cpi", "general index", "general"}
+                or normalized_division_name.startswith("all india general")
+            )
+            if is_headline_division and not headline_matched:
+                headline_matched = True
+                for item in division_monthly_records:
                     if item["Index Value"] is not None:
-                        headline_records.append({
+                        headline_series.append({
                             "date": item["Date"],
                             "value": item["Index Value"],
                             "yoy_change": item["YoY Inflation"],
                             "is_provisional": item["Provisional"],
                         })
 
-        # Fallback calculation if yoy_change not populated
-        by_date = {r["date"]: r for r in headline_records}
-        for rec in headline_records:
-            if rec["yoy_change"] is None:
-                try:
-                    prior_date = date(rec["date"].year - 1, rec["date"].month, 1)
-                    if prior_date in by_date and by_date[prior_date]["value"]:
-                        rec["yoy_change"] = round(
-                            (rec["value"] - by_date[prior_date]["value"]) / by_date[prior_date]["value"] * 100.0,
-                            2,
-                        )
-                except Exception:
-                    pass
+        headline_series.sort(key=lambda point: point["date"])
+        self._calculate_missing_yoy_inflation(headline_series, "date", "value", "yoy_change")
+
+        if not headline_matched:
+            logger.warning(f"Headline 'All India General' CPI row was not matched in {file_path}")
 
         return {
-            "headline": headline_records,
-            "components": components_records,
-            "summary": summary_rows,
+            "headline": headline_series,
+            "components": component_records,
+            "summary": summary_table,
         }
 
 
