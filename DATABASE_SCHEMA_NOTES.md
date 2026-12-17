@@ -2,9 +2,14 @@
 
 Reference documentation for all 8 tables, indexes, constraints, and triggers in `rbi-india-explained`.
 
-Executable DDL lives in:
-- [`sql/01_tables.sql`](file:///Users/jalebi/rbi-india-explained/sql/01_tables.sql) — tables, foreign keys, unique constraints, and indexes
-- [`sql/02_triggers.sql`](file:///Users/jalebi/rbi-india-explained/sql/02_triggers.sql) — automatic audit trigger on `indicator_values`
+Executable DDL lives in `sql/` (split by feature + one SQL file per indicator):
+- [`sql/01_indicators.sql`](file:///Users/jalebi/rbi-india-explained/sql/01_indicators.sql) — `categories`, `sources`, `indicators`
+- [`sql/02_scraper.sql`](file:///Users/jalebi/rbi-india-explained/sql/02_scraper.sql) — `downloaded_files`, `scraper_jobs`
+- [`sql/03_charts.sql`](file:///Users/jalebi/rbi-india-explained/sql/03_charts.sql) — `indicator_values`, `audit_logs`
+- [`sql/04_cpi.sql`](file:///Users/jalebi/rbi-india-explained/sql/04_cpi.sql) — CPI-specific table (`cpi_components`); future indicators each get their own file (`05_forex.sql`, `06_payments.sql`, etc.)
+- [`sql/99_triggers.sql`](file:///Users/jalebi/rbi-india-explained/sql/99_triggers.sql) — automatic audit trigger on `indicator_values` (always runs last)
+
+See [`SCHEMA_VALIDATION_NOTES.md`](file:///Users/jalebi/rbi-india-explained/SCHEMA_VALIDATION_NOTES.md) for row/schema validation behavior and future `--verify` planning.
 
 Run [`scripts/init_db.py`](file:///Users/jalebi/rbi-india-explained/scripts/init_db.py) to apply all `sql/*.sql` files to Neon PostgreSQL.
 

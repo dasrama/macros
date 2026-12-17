@@ -1,3 +1,5 @@
+-- Database triggers: automatic audit logging on indicator_values updates
+
 CREATE OR REPLACE FUNCTION trg_log_audit_log_fn()
 RETURNS TRIGGER AS $$
 BEGIN
