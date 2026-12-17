@@ -14,7 +14,7 @@ from psycopg import Connection
 from app.config.config import settings
 from app.config.logging import logger
 from app.scraper.selenium_driver import create_chrome_driver
-from app.schemas.charts import ValueCreate
+from app.schemas.charts import CpiComponentCreate, ValueCreate
 from app.schemas.scraper import DownloadedFileCreate, ScraperJobCreate
 from app.services.charts import ChartService
 from app.services.indicators import IndicatorService
@@ -61,6 +61,19 @@ class RbiStatisticsScraper:
             writer = csv.DictWriter(file, fieldnames=fieldnames, extrasaction="raise",)
             writer.writeheader()
             writer.writerows(rows)
+
+    @staticmethod
+    def _get_or_create_downloaded_file(
+        db: Connection,
+        file_hash: str,
+        file_payload: DownloadedFileCreate,
+    ) -> Dict[str, Any]:
+        """Return existing downloaded_files row by SHA-256 hash or insert a new one."""
+        existing = ScraperService.get_downloaded_file_by_hash(db, file_hash)
+        if existing:
+            logger.info(f"Reusing existing downloaded_files record for hash {file_hash[:8]} (id={existing['id']})")
+            return existing
+        return ScraperService.create_downloaded_file(db, file_payload)
 
     
     # 1. CPI Inflation Statistics
@@ -222,7 +235,7 @@ class RbiStatisticsScraper:
                 fieldnames=[
                     "date",
                     "value",
-                    "yoy_change",
+                    "yoy_change_pct",
                     "is_provisional",
                 ],
                 rows=headline_series,
@@ -258,12 +271,18 @@ class RbiStatisticsScraper:
                 )
 
             # Ingest into Database if connection provided
-            database_summary = {"inserted": 0, "revised": 0, "skipped": 0}
+            database_summary = {"inserted": 0, "revised": 0, "skipped": 0, "components_upserted": 0}
             if db:
                 indicator = IndicatorService.get_indicator_by_code(db, "CPI_COMBINED_GENERAL")
-                if indicator:
-                    downloaded_file_record = ScraperService.create_downloaded_file(
+                if not indicator:
+                    logger.warning(
+                        "Indicator 'CPI_COMBINED_GENERAL' not found in indicators table. "
+                        "Run scripts/seed_database.py before ingesting to PostgreSQL."
+                    )
+                else:
+                    downloaded_file_record = self._get_or_create_downloaded_file(
                         db,
+                        file_hash,
                         DownloadedFileCreate(
                             source_id=indicator["source_id"],
                             indicator_id=indicator["id"],
@@ -283,11 +302,11 @@ class RbiStatisticsScraper:
                     cpi_value_records = [
                         ValueCreate(
                             indicator_id=indicator["id"],
-                            raw_file_id=downloaded_file_record["id"],
-                            observation_date=headline_point["date"],
+                            downloaded_file_id=downloaded_file_record["id"],
+                            value_date=headline_point["date"],
                             value=headline_point["value"],
                             units=indicator.get("units") or "Index (2024=100)",
-                            yoy_change=headline_point.get("yoy_change"),
+                            yoy_change_pct=headline_point.get("yoy_change_pct"),
                             is_provisional=headline_point.get("is_provisional", False),
                         )
                         for headline_point in headline_series
@@ -298,6 +317,23 @@ class RbiStatisticsScraper:
                     database_summary["inserted"] = upsert_summary["inserted"]
                     database_summary["revised"] = upsert_summary["revised"]
                     database_summary["skipped"] = upsert_summary["skipped"]
+
+                    component_payloads = [
+                        CpiComponentCreate(
+                            indicator_id=indicator["id"],
+                            downloaded_file_id=downloaded_file_record["id"],
+                            component_name=comp["Division"],
+                            basket_weight=comp["Weight"],
+                            month_date=comp["Date"],
+                            cpi_index=comp.get("Index Value"),
+                            yoy_inflation_pct=comp.get("YoY Inflation"),
+                            is_provisional=comp.get("Provisional", False),
+                        )
+                        for comp in parsed_cpi_workbook.get("components", [])
+                    ]
+                    database_summary["components_upserted"] = ChartService.bulk_upsert_cpi_components(
+                        db, component_payloads
+                    )
 
             return {
                 "status": "SUCCESS",
@@ -476,12 +512,12 @@ class RbiStatisticsScraper:
                         headline_series.append({
                             "date": item["Date"],
                             "value": item["Index Value"],
-                            "yoy_change": item["YoY Inflation"],
+                            "yoy_change_pct": item["YoY Inflation"],
                             "is_provisional": item["Provisional"],
                         })
 
         headline_series.sort(key=lambda point: point["date"])
-        self._calculate_missing_yoy_inflation(headline_series, "date", "value", "yoy_change")
+        self._calculate_missing_yoy_inflation(headline_series, "date", "value", "yoy_change_pct")
 
         if not headline_matched:
             logger.warning(f"Headline 'All India General' CPI row was not matched in {file_path}")
@@ -589,9 +625,12 @@ class RbiStatisticsScraper:
             db_stats = {"inserted": 0, "revised": 0, "skipped": 0}
             if db and usd_rates:
                 indicator = IndicatorService.get_indicator_by_code(db, "USD_INR_REF_RATE")
-                if indicator:
-                    raw_file = ScraperService.create_downloaded_file(
+                if not indicator:
+                    logger.warning("Indicator 'USD_INR_REF_RATE' not found. Run scripts/seed_database.py first.")
+                else:
+                    raw_file = self._get_or_create_downloaded_file(
                         db,
+                        file_hash,
                         DownloadedFileCreate(
                             source_id=indicator["source_id"],
                             indicator_id=indicator["id"],
@@ -611,8 +650,8 @@ class RbiStatisticsScraper:
                     obs_batch = [
                         ValueCreate(
                             indicator_id=indicator["id"],
-                            raw_file_id=raw_file["id"],
-                            observation_date=r["date"],
+                            downloaded_file_id=raw_file["id"],
+                            value_date=r["date"],
                             value=r["rate"],
                             units="INR per USD",
                         )
@@ -713,9 +752,12 @@ class RbiStatisticsScraper:
             db_stats = {"inserted": 0, "revised": 0, "skipped": 0}
             if db and records:
                 indicator = IndicatorService.get_indicator_by_code(db, "UPI_MONTHLY_VOLUME")
-                if indicator:
-                    raw_file = ScraperService.create_downloaded_file(
+                if not indicator:
+                    logger.warning("Indicator 'UPI_MONTHLY_VOLUME' not found. Run scripts/seed_database.py first.")
+                else:
+                    raw_file = self._get_or_create_downloaded_file(
                         db,
+                        file_hash,
                         DownloadedFileCreate(
                             source_id=indicator["source_id"],
                             indicator_id=indicator["id"],
@@ -735,8 +777,8 @@ class RbiStatisticsScraper:
                     obs_batch = [
                         ValueCreate(
                             indicator_id=indicator["id"],
-                            raw_file_id=raw_file["id"],
-                            observation_date=rec["date"],
+                            downloaded_file_id=raw_file["id"],
+                            value_date=rec["date"],
                             value=rec["total_volume_lakhs"],
                             units="Lakh Transactions",
                         )

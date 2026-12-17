@@ -22,7 +22,7 @@ def upsert_and_fetch_value(
     return db.execute(
         """
         SELECT * FROM indicator_values
-        WHERE indicator_id = %s AND observation_date = %s AND status = 'ACTIVE'
+        WHERE indicator_id = %s AND value_date = %s AND status = 'ACTIVE'
         """,
-        (value_in.indicator_id, value_in.observation_date),
+        (value_in.indicator_id, value_in.value_date),
     ).fetchone()

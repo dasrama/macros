@@ -36,7 +36,7 @@ class DownloadedFileResponse(DownloadedFileBase):
 
 class ScraperJobBase(BaseModel):
     indicator_id: Optional[int] = None
-    raw_file_id: Optional[int] = None
+    downloaded_file_id: Optional[int] = None
     job_type: str = Field(default="SCHEDULED", max_length=50)
     status: str = Field(default="PENDING", max_length=30)
     records_extracted: int = 0

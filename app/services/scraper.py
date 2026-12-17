@@ -8,6 +8,13 @@ from app.schemas.scraper import DownloadedFileCreate, ScraperJobCreate
 
 class ScraperService:
     @staticmethod
+    def get_downloaded_file_by_hash(db: Connection, file_hash: str) -> Optional[Dict[str, Any]]:
+        return db.execute(
+            "SELECT * FROM downloaded_files WHERE file_hash = %s ORDER BY id DESC LIMIT 1",
+            (file_hash,),
+        ).fetchone()
+
+    @staticmethod
     def create_downloaded_file(db: Connection, obj_in: DownloadedFileCreate) -> Dict[str, Any]:
         row = db.execute(
             """
@@ -66,7 +73,7 @@ class ScraperService:
         row = db.execute(
             """
             INSERT INTO scraper_jobs (
-                indicator_id, raw_file_id, job_type, status,
+                indicator_id, downloaded_file_id, job_type, status,
                 records_extracted, records_inserted, records_updated, records_skipped,
                 error_message, log_summary, metadata_json
             )
@@ -75,7 +82,7 @@ class ScraperService:
             """,
             (
                 obj_in.indicator_id,
-                obj_in.raw_file_id,
+                obj_in.downloaded_file_id,
                 obj_in.job_type,
                 obj_in.records_extracted,
                 obj_in.records_inserted,

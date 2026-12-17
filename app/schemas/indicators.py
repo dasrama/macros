@@ -90,13 +90,13 @@ class IndicatorUpdate(BaseModel):
     frequency: Optional[str] = Field(None, max_length=20)
     units: Optional[str] = Field(None, max_length=50)
     is_active: Optional[bool] = None
-    latest_observation_date: Optional[date] = None
+    latest_value_date: Optional[date] = None
     latest_value: Optional[float] = None
 
 
 class IndicatorResponse(IndicatorBase):
     id: int
-    latest_observation_date: Optional[date] = None
+    latest_value_date: Optional[date] = None
     latest_value: Optional[float] = None
     created_at: datetime
     updated_at: datetime

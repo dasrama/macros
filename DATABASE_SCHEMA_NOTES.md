@@ -12,9 +12,10 @@ Reference DDL for all 7 tables, indexes, constraints, and triggers in `rbi-india
 | `sources` | Official RBI data sources (DBIE, Bulletin, NPCI) | `UNIQUE(name)`, `UNIQUE(code)` |
 | `indicators` | Metadata for each tracked metric | `FK category_id -> categories(id)`, `FK source_id -> sources(id)`, `UNIQUE(code)`, `UNIQUE(slug)` |
 | `downloaded_files` | Downloaded Excel/CSV file audit log & SHA-256 hash | `FK source_id -> sources(id)`, `FK indicator_id -> indicators(id)` |
-| `scraper_jobs` | Lifecycle tracking of manual/scheduled scraper runs | `FK indicator_id -> indicators(id)`, `FK raw_file_id -> downloaded_files(id)` |
-| `indicator_values` | Time-series data points (`value`, `yoy_change`, flags) | `FK indicator_id -> indicators(id) CASCADE`, `UNIQUE(indicator_id, observation_date, status)` |
-| `audit_logs` | Historical audit log for revised indicator values | `FK indicator_id -> indicators(id) CASCADE`, `FK observation_id -> indicator_values(id)`, `FK raw_file_id -> downloaded_files(id)` |
+| `scraper_jobs` | Lifecycle tracking of manual/scheduled scraper runs | `FK indicator_id -> indicators(id)`, `FK downloaded_file_id -> downloaded_files(id)` |
+| `indicator_values` | Time-series data points (`value`, `yoy_change_pct`, flags) | `FK indicator_id -> indicators(id) CASCADE`, `UNIQUE(indicator_id, value_date, status)` |
+| `audit_logs` | Historical audit log for revised indicator values | `FK indicator_id -> indicators(id) CASCADE`, `FK indicator_value_id -> indicator_values(id)`, `FK downloaded_file_id -> downloaded_files(id)` |
+| `cpi_components` | Division-level CPI weights, index values & YoY % | `FK indicator_id -> indicators(id) CASCADE`, `UNIQUE(indicator_id, component_name, month_date)` |
 
 ---
 
@@ -57,7 +58,7 @@ CREATE TABLE IF NOT EXISTS indicators (
     frequency VARCHAR(20) NOT NULL DEFAULT 'MONTHLY',
     units VARCHAR(50) NOT NULL,
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
-    latest_observation_date DATE,
+    latest_value_date DATE,
     latest_value DOUBLE PRECISION,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -91,7 +92,7 @@ CREATE INDEX IF NOT EXISTS ix_downloaded_files_file_hash ON downloaded_files(fil
 CREATE TABLE IF NOT EXISTS scraper_jobs (
     id SERIAL PRIMARY KEY,
     indicator_id INTEGER REFERENCES indicators(id) ON DELETE SET NULL,
-    raw_file_id INTEGER REFERENCES downloaded_files(id) ON DELETE SET NULL,
+    downloaded_file_id INTEGER REFERENCES downloaded_files(id) ON DELETE SET NULL,
     job_type VARCHAR(50) NOT NULL DEFAULT 'SCHEDULED',
     status VARCHAR(30) NOT NULL DEFAULT 'PENDING',
     started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -107,48 +108,48 @@ CREATE TABLE IF NOT EXISTS scraper_jobs (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS ix_scraper_jobs_indicator_id ON scraper_jobs(indicator_id);
-CREATE INDEX IF NOT EXISTS ix_scraper_jobs_raw_file_id ON scraper_jobs(raw_file_id);
+CREATE INDEX IF NOT EXISTS ix_scraper_jobs_downloaded_file_id ON scraper_jobs(downloaded_file_id);
 CREATE INDEX IF NOT EXISTS ix_scraper_jobs_status ON scraper_jobs(status);
 
 -- 6. indicator_values
 CREATE TABLE IF NOT EXISTS indicator_values (
     id SERIAL PRIMARY KEY,
     indicator_id INTEGER NOT NULL REFERENCES indicators(id) ON DELETE CASCADE,
-    raw_file_id INTEGER REFERENCES downloaded_files(id) ON DELETE SET NULL,
-    observation_date DATE NOT NULL,
+    downloaded_file_id INTEGER REFERENCES downloaded_files(id) ON DELETE SET NULL,
+    value_date DATE NOT NULL,
     value DOUBLE PRECISION NOT NULL,
     units VARCHAR(50),
     is_provisional BOOLEAN NOT NULL DEFAULT FALSE,
     is_revised BOOLEAN NOT NULL DEFAULT FALSE,
     revision_number INTEGER NOT NULL DEFAULT 0,
     status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
-    yoy_change DOUBLE PRECISION,
+    yoy_change_pct DOUBLE PRECISION,
     metadata_json JSONB,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    CONSTRAINT uq_value_indicator_date_status UNIQUE (indicator_id, observation_date, status)
+    CONSTRAINT uq_value_indicator_date_status UNIQUE (indicator_id, value_date, status)
 );
-CREATE INDEX IF NOT EXISTS ix_val_indicator_date ON indicator_values(indicator_id, observation_date);
-CREATE INDEX IF NOT EXISTS ix_val_indicator_status_date ON indicator_values(indicator_id, status, observation_date);
-CREATE INDEX IF NOT EXISTS ix_indicator_values_raw_file_id ON indicator_values(raw_file_id);
+CREATE INDEX IF NOT EXISTS ix_val_indicator_date ON indicator_values(indicator_id, value_date);
+CREATE INDEX IF NOT EXISTS ix_val_indicator_status_date ON indicator_values(indicator_id, status, value_date);
+CREATE INDEX IF NOT EXISTS ix_indicator_values_downloaded_file_id ON indicator_values(downloaded_file_id);
 
 -- Optimized Covering Index for Chart Queries
 CREATE INDEX IF NOT EXISTS idx_indicator_values_chart_covering
-    ON indicator_values (indicator_id, observation_date)
-    INCLUDE (value, yoy_change, is_provisional, is_revised)
+    ON indicator_values (indicator_id, value_date)
+    INCLUDE (value, yoy_change_pct, is_provisional, is_revised)
     WHERE status = 'ACTIVE';
 
 -- 7. audit_logs
 CREATE TABLE IF NOT EXISTS audit_logs (
     id SERIAL PRIMARY KEY,
     indicator_id INTEGER NOT NULL REFERENCES indicators(id) ON DELETE CASCADE,
-    observation_id INTEGER REFERENCES indicator_values(id) ON DELETE SET NULL,
-    raw_file_id INTEGER REFERENCES downloaded_files(id) ON DELETE SET NULL,
-    observation_date DATE NOT NULL,
+    indicator_value_id INTEGER REFERENCES indicator_values(id) ON DELETE SET NULL,
+    downloaded_file_id INTEGER REFERENCES downloaded_files(id) ON DELETE SET NULL,
+    value_date DATE NOT NULL,
     previous_value DOUBLE PRECISION NOT NULL,
     new_value DOUBLE PRECISION NOT NULL,
-    difference DOUBLE PRECISION,
-    percentage_change DOUBLE PRECISION,
+    value_difference DOUBLE PRECISION,
+    pct_change DOUBLE PRECISION,
     revision_reason VARCHAR(255),
     revision_timestamp TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     metadata_json JSONB,
@@ -156,8 +157,26 @@ CREATE TABLE IF NOT EXISTS audit_logs (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS ix_audit_logs_indicator_id ON audit_logs(indicator_id);
-CREATE INDEX IF NOT EXISTS ix_audit_logs_observation_id ON audit_logs(observation_id);
-CREATE INDEX IF NOT EXISTS ix_audit_logs_observation_date ON audit_logs(observation_date);
+CREATE INDEX IF NOT EXISTS ix_audit_logs_indicator_value_id ON audit_logs(indicator_value_id);
+CREATE INDEX IF NOT EXISTS ix_audit_logs_value_date ON audit_logs(value_date);
+
+-- 8. cpi_components
+CREATE TABLE IF NOT EXISTS cpi_components (
+    id SERIAL PRIMARY KEY,
+    indicator_id INTEGER NOT NULL REFERENCES indicators(id) ON DELETE CASCADE,
+    downloaded_file_id INTEGER REFERENCES downloaded_files(id) ON DELETE SET NULL,
+    component_name VARCHAR(255) NOT NULL,
+    basket_weight DOUBLE PRECISION NOT NULL,
+    month_date DATE NOT NULL,
+    cpi_index DOUBLE PRECISION,
+    yoy_inflation_pct DOUBLE PRECISION,
+    is_provisional BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_cpi_comp_ind_name_month UNIQUE (indicator_id, component_name, month_date)
+);
+CREATE INDEX IF NOT EXISTS idx_cpi_components_lookup
+    ON cpi_components (indicator_id, month_date, component_name);
 ```
 
 ---
@@ -171,13 +190,13 @@ BEGIN
     IF OLD.value IS DISTINCT FROM NEW.value THEN
         INSERT INTO audit_logs (
             indicator_id,
-            observation_id,
-            raw_file_id,
-            observation_date,
+            indicator_value_id,
+            downloaded_file_id,
+            value_date,
             previous_value,
             new_value,
-            difference,
-            percentage_change,
+            value_difference,
+            pct_change,
             revision_reason,
             revision_timestamp,
             created_at,
@@ -185,8 +204,8 @@ BEGIN
         ) VALUES (
             OLD.indicator_id,
             OLD.id,
-            NEW.raw_file_id,
-            OLD.observation_date,
+            NEW.downloaded_file_id,
+            OLD.value_date,
             OLD.value,
             NEW.value,
             NEW.value - OLD.value,

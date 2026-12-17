@@ -7,6 +7,7 @@ from app.config.logging import logger
 from app.schemas.charts import (
     AuditLogResponse,
     ChartResponse,
+    CpiComponentResponse,
     ValueCreate,
     ValueResponse,
 )
@@ -114,4 +115,33 @@ def list_audit_logs(
         raise
     except Exception as exc:
         logger.exception(f"Unexpected error in list_audit_logs: {exc}")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc))
+
+
+@router.get("/{indicator_id}/components", response_model=PaginatedResponse[CpiComponentResponse])
+def list_cpi_components(
+    indicator_id: int,
+    month_date: Optional[date] = Query(None, description="Filter by month (YYYY-MM-01)"),
+    component_name: Optional[str] = Query(None, description="Filter by component name"),
+    pagination: PaginationParams = Depends(get_pagination),
+    db: Connection = Depends(get_db),
+):
+    """List division-level CPI components, basket weights, index values, and YoY %."""
+    try:
+        if not IndicatorService.get_indicator_by_id(db, indicator_id):
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Indicator {indicator_id} not found")
+
+        items, total = ChartService.get_cpi_components(
+            db,
+            indicator_id=indicator_id,
+            month_date=month_date,
+            component_name=component_name,
+            skip=pagination.offset,
+            limit=pagination.page_size,
+        )
+        return PaginatedResponse.create(items, total, pagination)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.exception(f"Unexpected error in list_cpi_components: {exc}")
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc))
