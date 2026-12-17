@@ -244,16 +244,6 @@ class RbiStatisticsScraper:
                     rows=parsed_cpi_workbook["components"],
                 )
 
-            # Save full summary matrix table
-            if parsed_cpi_workbook.get("summary"):
-                summary_csv_path = processed_dir / "cpi_summary.csv"
-                summary_fieldnames = list(parsed_cpi_workbook["summary"][0].keys())
-                self.write_csv(
-                    path=summary_csv_path,
-                    fieldnames=summary_fieldnames,
-                    rows=parsed_cpi_workbook["summary"],
-                )
-
             # Upload raw file and processed series to storage service
             storage_result = storage_service.upload_file(
                 raw_file_path,
@@ -347,10 +337,9 @@ class RbiStatisticsScraper:
     def _parse_cpi_workbook(self, file_path: Path) -> Dict[str, Any]:
         """
         Dynamically parses RBI Table 19(c) Excel file:
-        - Discovers header rows and Division/Weight/FY Avg/Index/Inflation columns dynamically.
+        - Discovers header rows and Division/Weight/Index/Inflation columns dynamically.
         - Extracts sorted headline All India General CPI time series with YoY fallback.
         - Extracts all individual division components with YoY fallback.
-        - Prepares a tabular summary matrix matching RBI Bulletin layout.
         """
         workbook = openpyxl.load_workbook(file_path, data_only=True)
         worksheet = workbook.active
@@ -396,11 +385,9 @@ class RbiStatisticsScraper:
         section_header_row = sheet_rows[section_header_row_index]
         date_header_row = sheet_rows[section_header_row_index + 1]
 
-        # 2. Dynamically locate Division, Weight, and optional FY Avg columns
+        # 2. Dynamically locate Division and Weight columns
         division_column = 1
         weight_column = 2
-        fy_average_column: Optional[int] = None
-        fy_average_header: Optional[str] = None
 
         for col_index in range(min(index_section_col + 2, len(section_header_row))):
             section_text = str(section_header_row[col_index] or "").strip().lower()
@@ -414,18 +401,10 @@ class RbiStatisticsScraper:
             elif "weight" in section_text or "weight" in column_header_lower:
                 weight_column = col_index
 
-        for col_index in range(index_section_col, inflation_section_col):
-            if col_index < len(date_header_row):
-                column_header_text = str(date_header_row[col_index] or "").strip()
-                if "fy" in column_header_text.lower() and "avg" in column_header_text.lower():
-                    fy_average_column = col_index
-                    fy_average_header = column_header_text
-                    break
-
         # 3. Map date columns for Index and YoY Inflation sections
         index_columns_by_col: Dict[int, tuple[date, bool]] = {}
         for col_index in range(index_section_col, inflation_section_col):
-            if col_index == fy_average_column or col_index >= len(date_header_row):
+            if col_index >= len(date_header_row):
                 continue
             month_date, is_provisional = parse_month_header(date_header_row[col_index])
             if month_date:
@@ -444,7 +423,6 @@ class RbiStatisticsScraper:
 
         headline_series: List[Dict[str, Any]] = []
         component_records: List[Dict[str, Any]] = []
-        summary_table: List[Dict[str, Any]] = []
         sorted_index_columns = sorted(index_columns_by_col.items(), key=lambda entry: entry[1][0])
         headline_matched = False
 
@@ -459,18 +437,6 @@ class RbiStatisticsScraper:
                 continue
 
             division_weight = float(weight_cell)
-            summary_row: Dict[str, Any] = {
-                "Division": division_name,
-                "Weight": division_weight,
-            }
-            if fy_average_column is not None and fy_average_header:
-                fy_average_value = (
-                    row[fy_average_column]
-                    if len(row) > fy_average_column and isinstance(row[fy_average_column], (int, float))
-                    else None
-                )
-                summary_row[fy_average_header] = float(fy_average_value) if fy_average_value is not None else None
-
             division_monthly_records: List[Dict[str, Any]] = []
             for col_index, (month_date, is_provisional) in sorted_index_columns:
                 index_value = (
@@ -485,11 +451,6 @@ class RbiStatisticsScraper:
                     else None
                 )
 
-                date_label = month_date.strftime("%b %Y") + (" (P)" if is_provisional else "")
-                summary_row[f"Index {date_label}"] = index_value
-                if yoy_inflation is not None:
-                    summary_row[f"YoY Inflation {date_label}"] = yoy_inflation
-
                 division_monthly_records.append({
                     "Division": division_name,
                     "Weight": division_weight,
@@ -501,7 +462,6 @@ class RbiStatisticsScraper:
 
             self._calculate_missing_yoy_inflation(division_monthly_records, "Date", "Index Value", "YoY Inflation")
             component_records.extend(division_monthly_records)
-            summary_table.append(summary_row)
 
             normalized_division_name = re.sub(r"[^a-z0-9\s]", " ", division_name.lower()).strip()
             normalized_division_name = re.sub(r"\s+", " ", normalized_division_name)
@@ -529,7 +489,6 @@ class RbiStatisticsScraper:
         return {
             "headline": headline_series,
             "components": component_records,
-            "summary": summary_table,
         }
 
 
