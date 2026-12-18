@@ -15,7 +15,6 @@ from app.schemas.common import HealthCheckResponse
 async def lifespan(app: FastAPI):
     # Startup actions
     logger.info(f"Starting {settings.APP_NAME} in '{settings.APP_ENV}' mode")
-    settings.ensure_directories()
     yield
     # Shutdown actions
     logger.info(f"Shutting down {settings.APP_NAME}")

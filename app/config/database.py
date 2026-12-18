@@ -7,7 +7,7 @@ from app.config.config import settings
 
 def _open_connection(use_ingest: bool = False) -> psycopg.Connection:
     """Open a Psycopg 3 connection configured for Neon PgBouncer (-pooler)."""
-    dsn = settings.ingest_database_url if use_ingest else settings.sync_database_url
+    dsn = (settings.INGEST_DATABASE_URL or settings.DATABASE_URL) if use_ingest else settings.DATABASE_URL
     return psycopg.connect(
         dsn,
         row_factory=dict_row,
@@ -26,7 +26,7 @@ def get_db() -> Generator[psycopg.Connection, None, None]:
 
 @contextmanager
 def get_connection() -> Generator[psycopg.Connection, None, None]:
-    """Context manager for CLI ingestion scripts using ingest_database_url."""
+    """Context manager for CLI ingestion scripts using INGEST_DATABASE_URL."""
     conn = _open_connection(use_ingest=True)
     try:
         yield conn
