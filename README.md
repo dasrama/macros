@@ -12,34 +12,37 @@ The backend adopts a maintainable, clean layout designed to avoid micro-file spr
 ```
 rbi-india-explained/
 ├── app/
-│   ├── api/
-│   │   ├── deps.py               # DB session and pagination dependencies
-│   │   └── v1/                   # Clean v1 routers (no redundant nested folders)
-│   │       ├── health.py         # System & database health check (FR-19)
-│   │       ├── catalog.py        # Categories, Sources & Indicators (FR-15, FR-20)
-│   │       ├── observations.py   # Observations, Series (FR-16), Revisions (FR-13)
-│   │       ├── ingestion.py      # Ingestion Jobs & Raw Files (FR-5, FR-7)
-│   │       └── router.py         # Consolidated API router
+│   ├── routes/
+│   │   ├── indicators.py         # Categories, Sources & Indicators (FR-15, FR-20)
+│   │   ├── charts.py             # Chart series (FR-16), Values & History (FR-13)
+│   │   └── scraper.py            # RBI Scraper runs, jobs & files (FR-5, FR-7)
 │   ├── config/
-│   │   ├── config.py             # Supabase PostgreSQL & Storage configuration
-│   │   ├── database.py           # Supavisor pooler engine & SessionLocal setup
+│   │   ├── config.py             # Neon PostgreSQL & Object Storage configuration
+│   │   ├── database.py           # Psycopg 3 connection helpers (dict_row & PgBouncer)
 │   │   └── logging.py            # Structured console logging
-│   ├── ingestion/
-│   │   ├── base.py               # Downloader & Parser abstract interfaces
-│   │   └── pipeline.py           # Ingestion pipeline with deduplication (FR-6)
-│   ├── models.py                 # Core SQLAlchemy models (all 7 tables in one place)
-│   ├── schemas.py                # Pydantic v2 schemas with PaginatedResponse helper
-│   ├── services.py               # CatalogService, ObservationService, IngestionService
-│   ├── utils.py                  # SHA-256 hashing & date normalization
+│   ├── scraper/
+│   │   ├── selenium_driver.py    # Chrome WebDriver setup
+│   │   └── selenium_scraper.py   # RBI Statistics collector
+│   ├── schemas/
+│   │   ├── common.py             # Health & Pagination schemas
+│   │   ├── indicators.py         # Category, Source & Indicator schemas
+│   │   ├── charts.py             # Value, Chart & AuditLog schemas
+│   │   └── scraper.py            # DownloadedFile & ScraperJob schemas
+│   ├── services/
+│   │   ├── indicators.py         # IndicatorService (Psycopg 3)
+│   │   ├── charts.py             # ChartService (Psycopg 3)
+│   │   ├── scraper.py            # ScraperService (Psycopg 3)
+│   │   └── storage.py            # S3-compatible / local storage helper
+│   ├── utils/
+│   │   ├── common.py             # Pagination, hashing & date utilities
+│   │   ├── charts.py             # Value upsert route helper
+│   │   └── scraper.py            # Scraper dispatch & background task
 │   └── main.py                   # FastAPI app entrypoint with CORS & lifespan hooks
-├── alembic/                      # Database migrations (Supabase PostgreSQL)
-│   └── versions/
+├── DATABASE_SCHEMA_NOTES.md      # PostgreSQL DDL reference for all 7 tables & trigger
 ├── scripts/
 │   └── seed_initial_data.py      # Idempotent seeder for categories, sources & MVP metrics
-├── tests/                        # Fast, isolated test suite (11 passing tests)
 ├── .env.example                  # Environment configuration template
-├── requirements.txt              # Project dependencies
-└── pytest.ini                    # Pytest test configuration
+└── requirements.txt              # Project dependencies
 ```
 
 ---
@@ -48,13 +51,13 @@ rbi-india-explained/
 
 | Table | Purpose | Key Columns |
 | :--- | :--- | :--- |
-| `indicator_categories` | Groups indicators (Inflation, Forex, Payments, etc.) | `id`, `name`, `slug`, `display_order` |
-| `data_sources` | Official sources (RBI DBIE, RBI Bulletin, NPCI) | `id`, `code`, `name`, `base_url`, `source_type` |
+| `categories` | Groups indicators (Inflation, Forex, Payments, etc.) | `id`, `name`, `slug`, `display_order` |
+| `sources` | Official sources (RBI DBIE, RBI Bulletin, NPCI) | `id`, `code`, `name`, `base_url`, `source_type` |
 | `indicators` | Metadata for each tracked metric | `id`, `category_id`, `source_id`, `code`, `slug`, `frequency`, `units`, `latest_value` |
-| `raw_files` | Downloaded file audit log with hash deduplication (FR-4, FR-5, FR-6) | `id`, `indicator_id`, `source_url`, `file_path`, `file_hash`, `download_timestamp` |
-| `observations` | Cleaned, normalized time-series data points (FR-8, FR-9, FR-11) | `id`, `indicator_id`, `observation_date`, `value`, `yoy_change`, `mom_change`, `status` |
-| `data_revisions` | Historical revision preservation (FR-13) | `id`, `indicator_id`, `observation_date`, `previous_value`, `new_value`, `difference` |
-| `ingestion_jobs` | Lifecycle tracking of scheduled/manual runs (FR-7) | `id`, `indicator_id`, `job_type`, `status`, `records_extracted`, `records_inserted` |
+| `downloaded_files` | Downloaded file audit log with hash deduplication | `id`, `indicator_id`, `source_url`, `file_path`, `file_hash`, `download_timestamp` |
+| `indicator_values` | Cleaned, normalized time-series data points | `id`, `indicator_id`, `observation_date`, `value`, `yoy_change`, `status` |
+| `audit_logs` | Historical audit log for value revisions | `id`, `indicator_id`, `observation_date`, `previous_value`, `new_value`, `difference` |
+| `scraper_jobs` | Lifecycle tracking of scheduled/manual scraper runs | `id`, `indicator_id`, `job_type`, `status`, `records_extracted`, `records_inserted` |
 
 ---
 
@@ -67,21 +70,20 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-### 2. Configure Supabase PostgreSQL
-Set your Supabase database and storage credentials in `.env`:
+### 2. Configure Neon PostgreSQL
+Set your Neon database credentials in `.env` (see [NEON_AGENT_SETUP_GUIDE.md](NEON_AGENT_SETUP_GUIDE.md) for CLI setup):
 ```env
-DATABASE_URL="postgresql+psycopg://postgres.[project-ref]:[password]@aws-0-[region].pooler.supabase.com:6543/postgres"
-DATABASE_DIRECT_URL="postgresql+psycopg://postgres.[project-ref]:[password]@aws-0-[region].pooler.supabase.com:5432/postgres"
+DATABASE_URL="postgresql://[user]:[password]@ep-[endpoint-id]-pooler.[region].aws.neon.tech/neondb?sslmode=require"
+DATABASE_DIRECT_URL="postgresql://[user]:[password]@ep-[endpoint-id].[region].aws.neon.tech/neondb?sslmode=require"
 
-SUPABASE_URL="https://[project-ref].supabase.co"
-SUPABASE_KEY="your-anon-or-service-role-key"
-SUPABASE_SERVICE_ROLE_KEY="your-service-role-key"
+# Optional S3-compatible Object Storage:
+# S3_ENDPOINT_URL="https://[endpoint].neon.tech"
+# S3_ACCESS_KEY_ID="your-access-key-id"
+# S3_SECRET_ACCESS_KEY="your-secret-access-key"
 ```
 
-### 3. Run Alembic Migrations
-```bash
-alembic upgrade head
-```
+### 3. Apply Database Schema
+Run the PostgreSQL DDL in [DATABASE_SCHEMA_NOTES.md](DATABASE_SCHEMA_NOTES.md) against your Neon database using `psql` or your preferred migration tool.
 
 ### 4. Seed Initial Data
 ```bash
@@ -110,10 +112,5 @@ Raw files are saved in `data/raw/{indicator_slug}/{yyyy-mm-dd}/` and cleaned ser
 
 You can also trigger it via the REST API:
 ```bash
-curl -X POST "http://localhost:8000/api/v1/ingestion/trigger-selenium?indicator=all"
-```
-
-### 7. Run Test Suite
-```bash
-pytest -v
+curl -X POST "http://localhost:8000/scraper/run?indicator=all"
 ```

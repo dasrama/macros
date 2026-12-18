@@ -1,0 +1,34 @@
+-- Neon PostgreSQL Role Separation Template
+-- Run once as neondb_owner in Neon SQL Editor after replacing the placeholder passwords.
+-- Kept as .psql so scripts/init_db.py (*.sql) does not overwrite passwords on re-runs.
+
+-- 1. Read-only role for FastAPI (DATABASE_URL)
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'api_readonly') THEN
+        CREATE ROLE api_readonly WITH LOGIN PASSWORD 'REPLACE_WITH_STRONG_READONLY_PASSWORD';
+    END IF;
+END
+$$;
+
+GRANT CONNECT ON DATABASE neondb TO api_readonly;
+GRANT USAGE ON SCHEMA public TO api_readonly;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO api_readonly;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO api_readonly;
+
+-- 2. Ingestion-only role for CLI scripts (INGEST_DATABASE_URL)
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'ingestor_role') THEN
+        CREATE ROLE ingestor_role WITH LOGIN PASSWORD 'REPLACE_WITH_STRONG_INGESTOR_PASSWORD';
+    END IF;
+END
+$$;
+
+GRANT CONNECT ON DATABASE neondb TO ingestor_role;
+GRANT USAGE ON SCHEMA public TO ingestor_role;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO ingestor_role;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO ingestor_role;
+
+GRANT INSERT, UPDATE ON downloaded_files, scraper_jobs, indicator_values, audit_logs, cpi_components TO ingestor_role;
+GRANT UPDATE (latest_value_date, latest_value, updated_at) ON indicators TO ingestor_role;

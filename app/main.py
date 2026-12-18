@@ -1,17 +1,20 @@
 from contextlib import asynccontextmanager
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import RedirectResponse
-from app.api.router import api_router
+from psycopg import Connection
 from app.config.config import settings
+from app.config.database import get_db
 from app.config.logging import logger
+from app.routes.charts import router as chartsRouter
+from app.routes.indicators import router as indicatorsRouter
+from app.routes.scraper import router as scraperRouter
+from app.schemas.common import HealthCheckResponse
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Startup actions
     logger.info(f"Starting {settings.APP_NAME} in '{settings.APP_ENV}' mode")
-    settings.ensure_directories()
     yield
     # Shutdown actions
     logger.info(f"Shutting down {settings.APP_NAME}")
@@ -38,12 +41,33 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Mount API v1 router
-app.include_router(api_router, prefix=settings.API_V1_STR)
+# Mount API routers with explicit prefixes and tags
+app.include_router(indicatorsRouter, prefix="/indicators")
+app.include_router(chartsRouter, prefix="/indicators", tags=["Charts & Data"])
+app.include_router(scraperRouter, prefix="/scraper", tags=["RBI Scraper"])
 
 
-@app.get("/", include_in_schema=False)
-def root():
-    """Redirect root access directly to interactive Swagger API documentation."""
-    return RedirectResponse(url="/docs")
+@app.get("/health", response_model=HealthCheckResponse, tags=["Health"])
+def health_check(db: Connection = Depends(get_db)) -> HealthCheckResponse:
+    """Check API backend status and live database connectivity (FR-19)."""
+    try:
+        db_status = "connected"
+        try:
+            db.execute("SELECT 1").fetchone()
+        except Exception as db_exc:
+            db_status = f"unhealthy: {db_exc}"
 
+        return HealthCheckResponse(
+            status="ok" if db_status == "connected" else "degraded",
+            database_status=db_status,
+            environment=settings.APP_ENV,
+            app_name=settings.APP_NAME,
+        )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.exception(f"Unexpected error in health_check: {exc}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=str(exc),
+        )

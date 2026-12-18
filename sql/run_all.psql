@@ -1,0 +1,8 @@
+-- psql entrypoint: executes all SQL schema files in dependency order.
+-- Usage: psql -X -v ON_ERROR_STOP=1 -1 -f sql/run_all.psql "<DATABASE_URL>"
+
+\ir 01_indicators.sql
+\ir 02_scraper.sql
+\ir 03_charts.sql
+\ir 04_cpi.sql
+\ir 99_triggers.sql

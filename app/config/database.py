@@ -1,41 +1,34 @@
 from collections.abc import Generator
-from sqlalchemy import create_engine
-from sqlalchemy.orm import declarative_base, sessionmaker, Session
+from contextlib import contextmanager
+import psycopg
+from psycopg.rows import dict_row
 from app.config.config import settings
-from app.config.logging import logger
-
-engine_kwargs = {"echo": False}
-connect_args = {}
-
-if settings.sync_database_url.startswith("postgres"):
-    # Production Supabase PostgreSQL connection pool settings (QueuePool)
-    engine_kwargs.update({
-        "pool_size": 10,
-        "max_overflow": 20,
-        "pool_pre_ping": True,
-        "pool_recycle": 300,  # Supavisor transaction pooler idle timeout is ~10 min
-    })
-    # Supavisor transaction pooler (port 6543) requires disabling prepared statements in psycopg3
-    connect_args["prepare_threshold"] = None
-    if "supabase" in settings.sync_database_url and "sslmode" not in settings.sync_database_url:
-        connect_args["sslmode"] = "require"
-
-engine = create_engine(
-    settings.sync_database_url,
-    connect_args=connect_args,
-    **engine_kwargs
-)
-
-SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
-
-Base = declarative_base()
 
 
-def get_db() -> Generator[Session, None, None]:
-    """Dependency that provides a database session and ensures cleanup."""
-    db = SessionLocal()
+def _open_connection(use_ingest: bool = False) -> psycopg.Connection:
+    """Open a Psycopg 3 connection configured for Neon PgBouncer (-pooler)."""
+    dsn = (settings.INGEST_DATABASE_URL or settings.DATABASE_URL) if use_ingest else settings.DATABASE_URL
+    return psycopg.connect(
+        dsn,
+        row_factory=dict_row,
+        prepare_threshold=None,
+    )
+
+
+def get_db() -> Generator[psycopg.Connection, None, None]:
+    """FastAPI dependency providing a read-only Psycopg 3 connection with automatic cleanup."""
+    conn = _open_connection(use_ingest=False)
     try:
-        yield db
+        yield conn
     finally:
-        db.close()
+        conn.close()
 
+
+@contextmanager
+def get_connection() -> Generator[psycopg.Connection, None, None]:
+    """Context manager for CLI ingestion scripts using INGEST_DATABASE_URL."""
+    conn = _open_connection(use_ingest=True)
+    try:
+        yield conn
+    finally:
+        conn.close()
