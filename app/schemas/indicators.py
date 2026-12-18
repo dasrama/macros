@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 class CategoryBase(BaseModel):
     name: str = Field(..., max_length=100)
-    slug: str = Field(..., max_length=100)
+    code: str = Field(..., max_length=50)
     description: Optional[str] = None
     display_order: int = Field(default=0)
 
@@ -18,7 +18,7 @@ class CategoryCreate(CategoryBase):
 
 class CategoryUpdate(BaseModel):
     name: Optional[str] = Field(None, max_length=100)
-    slug: Optional[str] = Field(None, max_length=100)
+    code: Optional[str] = Field(None, max_length=50)
     description: Optional[str] = None
     display_order: Optional[int] = None
 
@@ -70,7 +70,6 @@ class IndicatorBase(BaseModel):
     source_id: Optional[int] = None
     code: str = Field(..., max_length=50)
     name: str = Field(..., max_length=255)
-    slug: str = Field(..., max_length=100)
     description: Optional[str] = None
     frequency: str = Field(default="MONTHLY", max_length=20)
     units: str = Field(..., max_length=50)
@@ -85,7 +84,6 @@ class IndicatorUpdate(BaseModel):
     category_id: Optional[int] = None
     source_id: Optional[int] = None
     name: Optional[str] = Field(None, max_length=255)
-    slug: Optional[str] = Field(None, max_length=100)
     description: Optional[str] = None
     frequency: Optional[str] = Field(None, max_length=20)
     units: Optional[str] = Field(None, max_length=50)

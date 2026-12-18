@@ -19,9 +19,9 @@ Run [`scripts/init_db.py`](file:///Users/jalebi/rbi-india-explained/scripts/init
 
 | Table | Purpose | Key Constraints / Relationships |
 | :--- | :--- | :--- |
-| `categories` | Groups indicators (Inflation, Forex, Payments, etc.) | `UNIQUE(name)`, `UNIQUE(slug)` |
+| `categories` | Groups indicators (Inflation, Forex, Payments, etc.) | `UNIQUE(name)`, `UNIQUE(code)` |
 | `sources` | Official RBI data sources (DBIE, Bulletin, NPCI) | `UNIQUE(name)`, `UNIQUE(code)` |
-| `indicators` | Metadata for each tracked metric | `FK category_id -> categories(id)`, `FK source_id -> sources(id)`, `UNIQUE(code)`, `UNIQUE(slug)` |
+| `indicators` | Metadata for each tracked metric | `FK category_id -> categories(id)`, `FK source_id -> sources(id)`, `UNIQUE(code)` |
 | `downloaded_files` | Downloaded Excel/CSV file audit log & SHA-256 hash | `FK source_id -> sources(id)`, `FK indicator_id -> indicators(id)` |
 | `scraper_jobs` | Lifecycle tracking of manual/scheduled scraper runs | `FK indicator_id -> indicators(id)`, `FK downloaded_file_id -> downloaded_files(id)` |
 | `indicator_values` | Time-series data points (`value`, `yoy_change_pct`, flags) | `FK indicator_id -> indicators(id) CASCADE`, `UNIQUE(indicator_id, value_date, status)` |

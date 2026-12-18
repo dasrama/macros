@@ -43,7 +43,6 @@ INDICATORS = [
         "RBI_BULLETIN",
         "CPI_COMBINED_GENERAL",
         "Consumer Price Index (Combined - General)",
-        "cpi-combined-general",
         "All-India Consumer Price Index (Rural + Urban Combined), Table 19(c).",
         "MONTHLY",
         "Index (2024=100)",
@@ -53,7 +52,6 @@ INDICATORS = [
         "RBI_REF_RATES",
         "USD_INR_REF_RATE",
         "USD to INR Reference Rate",
-        "usd-inr-reference-rate",
         "Official RBI reference exchange rate for US Dollar in Indian Rupees.",
         "DAILY",
         "INR per USD",
@@ -63,7 +61,6 @@ INDICATORS = [
         "RBI_PAYMENTS",
         "UPI_MONTHLY_VOLUME",
         "UPI & Retail Payment Volume",
-        "upi-monthly-volume",
         "Monthly retail payment settlement transaction volume across UPI and NEFT.",
         "MONTHLY",
         "Lakh Transactions",
@@ -75,14 +72,14 @@ def seed_database() -> None:
     """Idempotently seed base categories, sources, and indicators into Neon PostgreSQL."""
     with get_connection() as db:
         with db.cursor() as cur:
-            for name, slug, description, display_order in CATEGORIES:
+            for name, code, description, display_order in CATEGORIES:
                 cur.execute(
                     """
-                    INSERT INTO categories (name, slug, description, display_order)
+                    INSERT INTO categories (name, code, description, display_order)
                     VALUES (%s, %s, %s, %s)
-                    ON CONFLICT (slug) DO NOTHING
+                    ON CONFLICT (code) DO NOTHING
                     """,
-                    (name, slug, description, display_order),
+                    (name, code, description, display_order),
                 )
 
             for name, code, base_url, description, source_type in SOURCES:
@@ -95,15 +92,15 @@ def seed_database() -> None:
                     (name, code, base_url, description, source_type),
                 )
 
-            for cat_slug, src_code, code, name, slug, description, frequency, units in INDICATORS:
-                cat_row = cur.execute("SELECT id FROM categories WHERE slug = %s", (cat_slug,)).fetchone()
+            for cat_code, src_code, code, name, description, frequency, units in INDICATORS:
+                cat_row = cur.execute("SELECT id FROM categories WHERE code = %s", (cat_code,)).fetchone()
                 src_row = cur.execute("SELECT id FROM sources WHERE code = %s", (src_code,)).fetchone()
                 cur.execute(
                     """
                     INSERT INTO indicators (
-                        category_id, source_id, code, name, slug, description, frequency, units, is_active
+                        category_id, source_id, code, name, description, frequency, units, is_active
                     )
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, TRUE)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, TRUE)
                     ON CONFLICT (code) DO NOTHING
                     """,
                     (
@@ -111,7 +108,6 @@ def seed_database() -> None:
                         src_row["id"] if src_row else None,
                         code,
                         name,
-                        slug,
                         description,
                         frequency,
                         units,

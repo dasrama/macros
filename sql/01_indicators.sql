@@ -3,7 +3,7 @@
 CREATE TABLE IF NOT EXISTS categories (
     id SERIAL PRIMARY KEY,
     name VARCHAR(100) NOT NULL UNIQUE,
-    slug VARCHAR(100) NOT NULL UNIQUE,
+    code VARCHAR(50) NOT NULL UNIQUE,
     description TEXT,
     display_order INTEGER NOT NULL DEFAULT 0,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -28,7 +28,6 @@ CREATE TABLE IF NOT EXISTS indicators (
     source_id INTEGER REFERENCES sources(id) ON DELETE SET NULL,
     code VARCHAR(50) NOT NULL UNIQUE,
     name VARCHAR(255) NOT NULL,
-    slug VARCHAR(100) NOT NULL UNIQUE,
     description TEXT,
     frequency VARCHAR(20) NOT NULL DEFAULT 'MONTHLY',
     units VARCHAR(50) NOT NULL,

@@ -46,10 +46,10 @@ def list_categories(
 def create_category(category_in: CategoryCreate, db: Connection = Depends(get_db)):
     """Create a new indicator category."""
     try:
-        if IndicatorService.get_category_by_slug(db, category_in.slug):
+        if IndicatorService.get_category_by_code(db, category_in.code):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Category with slug '{category_in.slug}' already exists",
+                detail=f"Category with code '{category_in.code}' already exists",
             )
         return IndicatorService.create_category(db, category_in)
     except HTTPException:

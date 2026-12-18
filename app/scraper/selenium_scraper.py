@@ -44,9 +44,9 @@ class RbiStatisticsScraper:
         self.processed_base_dir = Path(processed_data_dir or settings.PROCESSED_DATA_DIR)
 
 
-    def prepare_directories(self, indicator_slug: str, today: str) -> tuple[Path, Path]:
-        raw_dir = self.raw_base_dir / indicator_slug / today
-        processed_dir = self.processed_base_dir / indicator_slug
+    def prepare_directories(self, indicator_folder: str, today: str) -> tuple[Path, Path]:
+        raw_dir = self.raw_base_dir / indicator_folder / today
+        processed_dir = self.processed_base_dir / indicator_folder
 
         raw_dir.mkdir(parents=True, exist_ok=True)
         processed_dir.mkdir(parents=True, exist_ok=True)
@@ -159,9 +159,9 @@ class RbiStatisticsScraper:
         and extracts CPI observations.
         """
         today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-        indicator_slug = "cpi-combined-general"
+        indicator_folder = "cpi-combined-general"
 
-        raw_dir, processed_dir = self.prepare_directories(indicator_slug, today)
+        raw_dir, processed_dir = self.prepare_directories(indicator_folder, today)
 
         logger.info(f"Starting Selenium collection for CPI Inflation into {raw_dir}")
         excel_url = None
@@ -207,7 +207,7 @@ class RbiStatisticsScraper:
             # Strategy 4: If offline or download blocked, use most recent cached raw file
             if not download_success:
                 cached_files = sorted(
-                    list((self.raw_base_dir / indicator_slug).glob("*/*.xlsx")),
+                    list((self.raw_base_dir / indicator_folder).glob("*/*.xlsx")),
                     key=lambda p: p.stat().st_mtime,
                     reverse=True,
                 )
@@ -260,13 +260,13 @@ class RbiStatisticsScraper:
             # Upload raw file and processed series to storage service
             storage_result = storage_service.upload_file(
                 raw_file_path,
-                destination_rel_path=f"{indicator_slug}/{today}/{raw_file_path.name}",
+                destination_rel_path=f"{indicator_folder}/{today}/{raw_file_path.name}",
                 bucket_type="raw",
             )
             if processed_csv_path.exists():
                 storage_service.upload_file(
                     processed_csv_path,
-                    destination_rel_path=f"{indicator_slug}/cpi_series.csv",
+                    destination_rel_path=f"{indicator_folder}/cpi_series.csv",
                     bucket_type="processed",
                 )
 
@@ -537,9 +537,9 @@ class RbiStatisticsScraper:
         and saves raw data into data/raw/usd-inr-reference-rate/.
         """
         today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-        indicator_slug = "usd-inr-reference-rate"
+        indicator_folder = "usd-inr-reference-rate"
 
-        raw_dir, processed_dir = self.prepare_directories(indicator_slug, today)
+        raw_dir, processed_dir = self.prepare_directories(indicator_folder, today)
 
         logger.info(f"Starting Selenium collection for Forex Reference Rates into {raw_dir}")
 
@@ -612,13 +612,13 @@ class RbiStatisticsScraper:
             # Upload to storage service
             storage_res = storage_service.upload_file(
                 raw_csv_path,
-                destination_rel_path=f"{indicator_slug}/{today}/{raw_csv_path.name}",
+                destination_rel_path=f"{indicator_folder}/{today}/{raw_csv_path.name}",
                 bucket_type="raw",
             )
             if processed_csv_path.exists():
                 storage_service.upload_file(
                     processed_csv_path,
-                    destination_rel_path=f"{indicator_slug}/usd_inr_series.csv",
+                    destination_rel_path=f"{indicator_folder}/usd_inr_series.csv",
                     bucket_type="processed",
                 )
 
@@ -686,9 +686,9 @@ class RbiStatisticsScraper:
         stores raw file in data/raw/upi-monthly-volume/, and parses transaction figures.
         """
         today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-        indicator_slug = "upi-monthly-volume"
+        indicator_folder = "upi-monthly-volume"
     
-        raw_dir, processed_dir = self.prepare_directories(indicator_slug, today)
+        raw_dir, processed_dir = self.prepare_directories(indicator_folder, today)
 
 
         logger.info(f"Starting Selenium collection for Payment Systems Data into {raw_dir}")
@@ -739,13 +739,13 @@ class RbiStatisticsScraper:
             # Upload to storage service
             storage_res = storage_service.upload_file(
                 raw_file_path,
-                destination_rel_path=f"{indicator_slug}/{today}/{raw_file_path.name}",
+                destination_rel_path=f"{indicator_folder}/{today}/{raw_file_path.name}",
                 bucket_type="raw",
             )
             if processed_csv_path.exists():
                 storage_service.upload_file(
                     processed_csv_path,
-                    destination_rel_path=f"{indicator_slug}/payments_settlement_monthly.csv",
+                    destination_rel_path=f"{indicator_folder}/payments_settlement_monthly.csv",
                     bucket_type="processed",
                 )
 

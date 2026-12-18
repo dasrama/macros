@@ -45,8 +45,8 @@ class IndicatorService:
         return db.execute("SELECT * FROM categories WHERE id = %s", (category_id,)).fetchone()
 
     @staticmethod
-    def get_category_by_slug(db: Connection, slug: str) -> Optional[Dict[str, Any]]:
-        return db.execute("SELECT * FROM categories WHERE slug = %s", (slug,)).fetchone()
+    def get_category_by_code(db: Connection, code: str) -> Optional[Dict[str, Any]]:
+        return db.execute("SELECT * FROM categories WHERE code = %s", (code,)).fetchone()
 
     @staticmethod
     def list_categories(
@@ -64,11 +64,11 @@ class IndicatorService:
     def create_category(db: Connection, obj_in: CategoryCreate) -> Dict[str, Any]:
         row = db.execute(
             """
-            INSERT INTO categories (name, slug, description, display_order)
+            INSERT INTO categories (name, code, description, display_order)
             VALUES (%s, %s, %s, %s)
             RETURNING *
             """,
-            (obj_in.name, obj_in.slug, obj_in.description, obj_in.display_order),
+            (obj_in.name, obj_in.code, obj_in.description, obj_in.display_order),
         ).fetchone()
         db.commit()
         return row
@@ -190,8 +190,8 @@ class IndicatorService:
     def create_indicator(db: Connection, obj_in: IndicatorCreate) -> Dict[str, Any]:
         row = db.execute(
             """
-            INSERT INTO indicators (category_id, source_id, code, name, slug, description, frequency, units, is_active)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+            INSERT INTO indicators (category_id, source_id, code, name, description, frequency, units, is_active)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
             RETURNING *
             """,
             (
@@ -199,7 +199,6 @@ class IndicatorService:
                 obj_in.source_id,
                 obj_in.code,
                 obj_in.name,
-                obj_in.slug,
                 obj_in.description,
                 obj_in.frequency,
                 obj_in.units,
