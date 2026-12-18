@@ -1,5 +1,5 @@
-from typing import Any, Dict, Optional
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response, status
+from typing import Optional
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from psycopg import Connection
 from app.config.database import get_db
 from app.config.logging import logger
@@ -10,7 +10,6 @@ from app.schemas.scraper import (
 )
 from app.services.scraper import ScraperService
 from app.utils.common import get_pagination
-from app.utils.scraper import execute_scraper
 
 router = APIRouter()
 
@@ -53,27 +52,4 @@ def list_downloaded_files(
         raise
     except Exception as exc:
         logger.exception(f"Unexpected error in list_downloaded_files: {exc}")
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc))
-
-
-@router.post("/run", status_code=status.HTTP_200_OK)
-def run_scraper(
-    response: Response,
-    background_tasks: BackgroundTasks,
-    indicator: str = Query("all", pattern="^(all|cpi|forex|payments)$", description="Target indicator to collect"),
-    background: bool = Query(False, description="Run scraper as an asynchronous background task"),
-    db: Connection = Depends(get_db),
-) -> Dict[str, Any]:
-    """
-    Trigger Selenium automation to collect official statistical data from RBI Statistics
-    and store raw and processed files into data storage.
-
-    If background=True, queues execution and returns HTTP 202 Accepted with job ID immediately.
-    """
-    try:
-        return execute_scraper(response, background_tasks, indicator, background, db)
-    except HTTPException:
-        raise
-    except Exception as exc:
-        logger.exception(f"Unexpected error in run_scraper: {exc}")
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc))

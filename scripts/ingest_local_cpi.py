@@ -80,7 +80,10 @@ def ingest_local_cpi(file_path: Path) -> dict:
             for point in headline_series
         ]
         upsert_summary = ChartService.bulk_upsert_values(
-            db, cpi_value_records, revision_reason="Local CPI Excel ingestion"
+            db,
+            cpi_value_records,
+            revision_reason="Local CPI Excel ingestion",
+            ingestion_source="local_excel",
         )
 
         component_payloads = [

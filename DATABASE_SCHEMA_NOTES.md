@@ -7,7 +7,9 @@ Executable DDL lives in `sql/` (split by feature + one SQL file per indicator):
 - [`sql/02_scraper.sql`](file:///Users/jalebi/rbi-india-explained/sql/02_scraper.sql) — `downloaded_files`, `scraper_jobs`
 - [`sql/03_charts.sql`](file:///Users/jalebi/rbi-india-explained/sql/03_charts.sql) — `indicator_values`, `audit_logs`
 - [`sql/04_cpi.sql`](file:///Users/jalebi/rbi-india-explained/sql/04_cpi.sql) — CPI-specific table (`cpi_components`); future indicators each get their own file (`05_forex.sql`, `06_payments.sql`, etc.)
-- [`sql/99_triggers.sql`](file:///Users/jalebi/rbi-india-explained/sql/99_triggers.sql) — automatic audit trigger on `indicator_values` (always runs last)
+- [`sql/99_triggers.sql`](file:///Users/jalebi/rbi-india-explained/sql/99_triggers.sql) — `indicator_values` ingestion guard (`app.ingestion_source`) and automatic audit logging (`app.revision_reason`)
+- [`sql/roles.psql`](file:///Users/jalebi/rbi-india-explained/sql/roles.psql) — Neon `api_readonly` and `ingestor_role` permission setup template
+- [`sql/run_all.psql`](file:///Users/jalebi/rbi-india-explained/sql/run_all.psql) — single-command `psql` `\ir` entrypoint (`psql -X -v ON_ERROR_STOP=1 -1 -f sql/run_all.psql ...`)
 
 See [`SCHEMA_VALIDATION_NOTES.md`](file:///Users/jalebi/rbi-india-explained/SCHEMA_VALIDATION_NOTES.md) for row/schema validation behavior and future `--verify` planning.
 

@@ -8,9 +8,11 @@ class Settings(BaseSettings):
     DEBUG: bool = True
 
     # Neon PostgreSQL Configuration
-    # 1. Pooled Connection (-pooler via PgBouncer) for runtime queries:
+    # 1. Pooled Connection (-pooler via PgBouncer) for read-only FastAPI runtime queries:
     DATABASE_URL: str = "postgresql://postgres:postgres@localhost:5432/neondb"
-    # 2. Direct Connection (standard hostname without -pooler):
+    # 2. Optional ingestion role URL for CLI scripts (falls back to DATABASE_URL if unset):
+    INGEST_DATABASE_URL: str | None = None
+    # 3. Direct Connection (standard hostname without -pooler):
     DATABASE_DIRECT_URL: str | None = None
 
     # Neon / S3-Compatible Object Storage Configuration (Optional - falls back to local data/ if unset)
@@ -50,6 +52,17 @@ class Settings(BaseSettings):
             sep = "&" if "?" in url else "?"
             url = f"{url}{sep}sslmode=require"
         return url
+
+    @property
+    def ingest_database_url(self) -> str:
+        """Database URL for CLI ingestion scripts (falls back to sync_database_url if unset)."""
+        if self.INGEST_DATABASE_URL:
+            url = self._normalize_db_url(self.INGEST_DATABASE_URL)
+            if "neon.tech" in url and "sslmode" not in url:
+                sep = "&" if "?" in url else "?"
+                url = f"{url}{sep}sslmode=require"
+            return url
+        return self.sync_database_url
 
     @property
     def direct_database_url(self) -> str:

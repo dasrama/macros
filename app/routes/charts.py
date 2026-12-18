@@ -8,13 +8,11 @@ from app.schemas.charts import (
     AuditLogResponse,
     ChartResponse,
     CpiComponentResponse,
-    ValueCreate,
     ValueResponse,
 )
 from app.schemas.common import PaginatedResponse, PaginationParams
 from app.services.charts import ChartService
 from app.services.indicators import IndicatorService
-from app.utils.charts import upsert_and_fetch_value
 from app.utils.common import get_pagination
 
 router = APIRouter()
@@ -72,27 +70,6 @@ def list_values(
         raise
     except Exception as exc:
         logger.exception(f"Unexpected error in list_values: {exc}")
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc))
-
-
-@router.post(
-    "/{indicator_id}/values",
-    response_model=ValueResponse,
-    status_code=status.HTTP_201_CREATED,
-)
-def create_or_update_value(
-    indicator_id: int,
-    value_in: ValueCreate,
-    revision_reason: Optional[str] = Query(None, description="Reason if revising prior value"),
-    db: Connection = Depends(get_db),
-):
-    """Insert or update an indicator value. Logs an audit entry if value changed."""
-    try:
-        return upsert_and_fetch_value(db, indicator_id, value_in, revision_reason)
-    except HTTPException:
-        raise
-    except Exception as exc:
-        logger.exception(f"Unexpected error in create_or_update_value: {exc}")
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc))
 
 

@@ -100,10 +100,12 @@ class ChartService:
         db: Connection,
         records: List[ValueCreate],
         revision_reason: Optional[str] = None,
+        ingestion_source: str = "scraper",
     ) -> Dict[str, int]:
         """
         High-performance Psycopg 3 bulk upsert for indicator values using
         PostgreSQL ON CONFLICT (indicator_id, value_date, status) DO UPDATE.
+        Audit logging and revision_number updates are handled by sql/99_triggers.sql.
         """
         if not records:
             return {"extracted": 0, "inserted": 0, "revised": 0, "skipped": 0}
@@ -124,7 +126,7 @@ class ChartService:
 
         existing_rows = db.execute(
             """
-            SELECT indicator_id, value_date, value, id
+            SELECT indicator_id, value_date, value
             FROM indicator_values
             WHERE indicator_id = ANY(%s)
               AND value_date = ANY(%s)
@@ -132,34 +134,15 @@ class ChartService:
             """,
             (indicator_ids, dates),
         ).fetchall()
-        existing_lookup = {(r["indicator_id"], r["value_date"]): (r["value"], r["id"]) for r in existing_rows}
+        existing_lookup = {(r["indicator_id"], r["value_date"]): r["value"] for r in existing_rows}
 
-        audit_params: List[Tuple[Any, ...]] = []
         upsert_params: List[Tuple[Any, ...]] = []
 
         for r in deduped_records:
             key = (r.indicator_id, r.value_date)
-            is_revised = False
-            rev_num = 0
-
             if key in existing_lookup:
-                prev_val, val_id = existing_lookup[key]
+                prev_val = existing_lookup[key]
                 if abs(prev_val - r.value) > 1e-6:
-                    diff = r.value - prev_val
-                    pct_change = (diff / prev_val * 100.0) if prev_val != 0 else None
-                    audit_params.append((
-                        r.indicator_id,
-                        val_id,
-                        r.downloaded_file_id,
-                        r.value_date,
-                        prev_val,
-                        r.value,
-                        diff,
-                        pct_change,
-                        revision_reason or "Neon bulk pipeline upsert",
-                    ))
-                    is_revised = True
-                    rev_num = 1
                     revised_count += 1
                 else:
                     skipped_count += 1
@@ -173,14 +156,20 @@ class ChartService:
                 r.value,
                 r.units,
                 r.is_provisional,
-                is_revised,
-                rev_num,
+                False,
+                0,
                 "ACTIVE",
                 r.yoy_change_pct,
                 Jsonb(r.metadata_json) if r.metadata_json is not None else None,
             ))
 
         with db.cursor() as cur:
+            cur.execute("SELECT set_config('app.ingestion_source', %s, true)", (ingestion_source,))
+            cur.execute(
+                "SELECT set_config('app.revision_reason', %s, true)",
+                (revision_reason or "Neon bulk pipeline upsert",),
+            )
+
             if upsert_params:
                 cur.executemany(
                     """
@@ -196,28 +185,11 @@ class ChartService:
                         downloaded_file_id = EXCLUDED.downloaded_file_id,
                         units = EXCLUDED.units,
                         is_provisional = EXCLUDED.is_provisional,
-                        is_revised = (indicator_values.value <> EXCLUDED.value) OR indicator_values.is_revised,
-                        revision_number = CASE
-                            WHEN indicator_values.value <> EXCLUDED.value THEN indicator_values.revision_number + 1
-                            ELSE indicator_values.revision_number
-                        END,
                         yoy_change_pct = EXCLUDED.yoy_change_pct,
                         metadata_json = EXCLUDED.metadata_json,
                         updated_at = NOW()
                     """,
                     upsert_params,
-                )
-
-            if audit_params:
-                cur.executemany(
-                    """
-                    INSERT INTO audit_logs (
-                        indicator_id, indicator_value_id, downloaded_file_id, value_date,
-                        previous_value, new_value, value_difference, pct_change, revision_reason
-                    )
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
-                    """,
-                    audit_params,
                 )
 
             for ind_id in indicator_ids:
