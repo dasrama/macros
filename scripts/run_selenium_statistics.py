@@ -4,6 +4,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import argparse
+from contextlib import nullcontext
 from app.config.database import get_connection
 from app.scraper.selenium_scraper import RbiStatisticsScraper
 
@@ -24,12 +25,11 @@ def main():
     )
     args = parser.parse_args()
 
-    db = None if args.no_db else get_connection().__enter__()
     scraper = RbiStatisticsScraper()
 
     print(f"\nRunning Selenium Statistics Collection (Target: {args.indicator.upper()})...\n")
 
-    try:
+    with (nullcontext(None) if args.no_db else get_connection()) as db:
         if args.indicator == "cpi":
             res = scraper.collect_cpi_inflation(db)
             print(f"CPI Result: {res}")
@@ -49,10 +49,6 @@ def main():
                 if "processed_file" in details:
                     print(f"    Processed file: {details['processed_file']}")
             print(f"\nOverall Status: {res.get('status')}")
-
-    finally:
-        if db:
-            db.close()
 
 
 if __name__ == "__main__":
